@@ -13,9 +13,9 @@ async function fixture(t: import('node:test').TestContext) {
   const dir = await mkdtemp(path.join(tmpdir(), 'ship-planning-binding-'));
   t.after(() => rm(dir, { recursive: true, force: true }));
   const store = new GroupStore(path.join(dir, 'apps'));
-  const route = groupRoutes({ workRoot: dir } as never).find((r) => r.method === 'GET')!;
+  const route = groupRoutes({ workRoot: dir, role: 'runtime' } as never).find((r) => r.method === 'GET')!;
   const read = (project = identity.project, env = identity.env) => route.handler({
-    query: new URLSearchParams({ ...identity, project, env }), params: [], req: {} as never,
+    query: new URLSearchParams({ ...identity, project, env }), params: [], req: {} as never, auth: { role: 'runtime' },
   });
   return { store, read };
 }

@@ -69,8 +69,8 @@ test('configuration references round-trip immutable snapshots and history withou
   const loaded = await store.loadRelease('demo', next.id);
   assert.equal(loaded.services.api!.configRef!.version, '1.0.1');
   assert.equal(loaded.services.web!.configRef!.version, '1.0.0');
-  const stateRoute = groupRoutes({ workRoot: root } as never).find(route => route.re.test('/api/group-state'))!;
-  const view = await stateRoute.handler({ query: new URLSearchParams(identity) } as never);
+  const stateRoute = groupRoutes({ workRoot: root, role: 'runtime' } as never).find(route => route.re.test('/api/group-state'))!;
+  const view = await stateRoute.handler({ query: new URLSearchParams(identity), auth: { role: 'runtime' } } as never);
   const publicState = view.body as import('../shared/group-protocol.js').GroupStateView;
   assert.deepEqual(publicState.services.api!.source, current.services.api!.source);
   assert.equal(publicState.services.api!.configRef!.version, '1.0.1');

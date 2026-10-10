@@ -2,6 +2,7 @@
 
 import { createWriteStream } from 'node:fs';
 import type { IncomingMessage } from 'node:http';
+import type { Readable } from 'node:stream';
 import { HttpFail } from './http-fail.js';
 
 const JSON_LIMIT = 8 * 1024 * 1024;
@@ -36,7 +37,7 @@ export async function readJson(req: IncomingMessage): Promise<unknown> {
 }
 
 /** stream a request body straight to disk with a hard cap; never buffered in memory (F34). */
-export function streamBodyToFile(req: IncomingMessage, limit: number, filePath: string): Promise<number> {
+export function streamBodyToFile(req: Readable, limit: number, filePath: string): Promise<number> {
   return new Promise((resolve, reject) => {
     const ws = createWriteStream(filePath, { mode: 0o600 });
     let size = 0;

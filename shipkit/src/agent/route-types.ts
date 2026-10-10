@@ -3,8 +3,7 @@
 
 import type { IncomingMessage } from 'node:http';
 import type { AgentRole } from '../shared/types.js';
-import type { JobStore } from './jobs.js';
-import type { ReleaseStore } from './release.js';
+import type { AgentOperationDependencies } from './operations/contracts.js';
 import type { SecurityStore } from './security.js';
 
 export interface RouteCtx {
@@ -34,11 +33,6 @@ export interface Route {
   handler: (ctx: RouteCtx) => Promise<RouteOut>;
 }
 
-export interface RouteDeps {
-  role: AgentRole;
-  workRoot: string;
-  jobs: JobStore;
-  releases: ReleaseStore;
-  dockerOk: () => Promise<boolean>;
+export interface RouteDeps extends AgentOperationDependencies {
   security: SecurityStore;
 }

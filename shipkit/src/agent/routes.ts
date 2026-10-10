@@ -1,5 +1,5 @@
 // Route table for the agent's open HTTP API. Transport (auth, body parsing,
-// error envelopes) lives in server.ts; each route group owns its handlers.
+// error envelopes) lives in server-http.ts; route groups adapt the typed operation dispatcher.
 
 export type { Route, RouteCtx, RouteOut, RouteDeps } from './route-types.js';
 import type { Route, RouteDeps } from './route-types.js';

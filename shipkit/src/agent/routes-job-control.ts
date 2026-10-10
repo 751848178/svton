@@ -1,37 +1,26 @@
-// Authenticated job cancellation, durable event and byte-cursor log transport.
+// HTTP adapters for authenticated cancellation and durable event/log cursors.
 import { isTerminalJob } from '../shared/job-protocol.js';
-import { HttpFail } from './http-fail.js';
 import type { Route, RouteCtx, RouteDeps } from './route-types.js';
-import { readJob } from './job-read.js';
-function jobFor(d: RouteDeps, ctx: RouteCtx) {
-  return readJob(d.jobs, ctx.params[0] ?? '', d.role, ctx.auth?.role);
-}
-function cursor(raw: string | null, fallback: number, max = Number.MAX_SAFE_INTEGER): number {
-  if (raw === null) return fallback;
-  const value = Number(raw);
-  if (!Number.isSafeInteger(value) || value < 0 || value > max) throw new HttpFail(400, 'bad_request', 'invalid cursor or limit');
-  return value;
-}
+import { createAgentOperations } from './operations/dispatcher.js';
+import { httpOperation, queryNumber } from './operations/http-adapter.js';
+
 export function jobControlRoutes(d: RouteDeps): Route[] {
+  const operations = createAgentOperations(d);
   return [
-    { method: 'POST', re: /^\/api\/jobs\/([0-9a-f-]{36})\/cancel$/, roles: ['builder', 'runtime'], handler: async (ctx) => {
-      const job = jobFor(d, ctx);
-      const body = ctx.json as { reason?: unknown } | undefined;
-      if (body?.reason !== undefined && (typeof body.reason !== 'string' || body.reason.length > 500)) throw new HttpFail(400, 'bad_request', 'reason must be a string of at most 500 characters');
-      const result = await d.jobs.cancel(job.id, body?.reason as string | undefined);
+    { method: 'POST', re: /^\/api\/jobs\/([0-9a-f-]{36})\/cancel$/, roles: ['builder', 'runtime'], handler: async ctx => {
+      const result = await httpOperation(operations, ctx, 'cancelJob', {
+        ...(ctx.json as Record<string, unknown> | undefined), jobId: ctx.params[0],
+      });
       return { status: isTerminalJob(result.status) ? 200 : 202, body: result };
     } },
-    { method: 'GET', re: /^\/api\/jobs\/([0-9a-f-]{36})\/events$/, roles: ['builder', 'runtime'], handler: async (ctx) => {
-      const job = jobFor(d, ctx);
-      return { status: 200, body: await d.jobs.events(job.id, cursor(ctx.query.get('after'), 0)) };
-    } },
+    { method: 'GET', re: /^\/api\/jobs\/([0-9a-f-]{36})\/events$/, roles: ['builder', 'runtime'], handler: async ctx => ({
+      status: 200, body: await httpOperation(operations, ctx, 'events', { jobId: ctx.params[0], after: queryNumber(ctx, 'after') }),
+    }) },
   ];
 }
+/** Kept for existing callers; execution is shared with the typed logPage operation. */
 export async function cursorLog(d: RouteDeps, ctx: RouteCtx) {
-  const job = jobFor(d, ctx);
-  const offset = cursor(ctx.query.get('offset'), 0);
-  const limit = cursor(ctx.query.get('limit'), 131072, 131072);
-  if (!limit || limit < 4) throw new HttpFail(400, 'bad_request', 'limit must be at least 4 bytes');
-  try { return await d.jobs.logPage(job.id, offset, limit); }
-  catch (error) { throw new HttpFail(400, 'bad_cursor', (error as Error).message); }
+  return httpOperation(createAgentOperations(d), ctx, 'logPage', {
+    jobId: ctx.params[0], offset: queryNumber(ctx, 'offset'), limit: queryNumber(ctx, 'limit'),
+  });
 }
