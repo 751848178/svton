@@ -13,7 +13,7 @@ test('job control rejects cross-role cancellation and validates cursors', async 
   let release!: () => void;
   const gate = new Promise<void>((resolve) => { release = resolve; });
   const job = await jobs.create('group-deploy', async (ctx) => { await gate; ctx.checkpoint(); }, true);
-  const deps = { jobs } as RouteDeps;
+  const deps = { jobs, role: 'both' } as RouteDeps;
   const ctx = { params: [job.id], query: new URLSearchParams(), auth: { role: 'builder' }, json: {} } as RouteCtx;
   const cancel = jobControlRoutes(deps).find((route) => route.method === 'POST')!;
   await assert.rejects(cancel.handler(ctx), /requires runtime credentials/);

@@ -9,13 +9,7 @@ import type { Route, RouteCtx, RouteDeps } from './route-types.js';
 import { capabilitiesFor } from './route-guards.js';
 import { cursorLog } from './routes-job-control.js';
 import { validOperationId } from './job-operations.js';
-
-const JOB_ID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
-
-function jobOrFail(d: RouteDeps, id: string): unknown {
-  if (!JOB_ID_RE.test(id) || !d.jobs.get(id)) throw new HttpFail(404, 'job_not_found', `no job ${id}`);
-  return d.jobs.get(id);
-}
+import { jobReadRole, readJob } from './job-read.js';
 
 export function lifecycleRoutes(d: RouteDeps): Route[] {
   return [
@@ -43,23 +37,22 @@ export function lifecycleRoutes(d: RouteDeps): Route[] {
     { method: 'GET', re: /^\/api\/jobs$/, roles: ['builder', 'runtime'], handler: async (ctx) => {
       const prefix = ctx.query.get('operationPrefix');
       if (prefix !== null && !validOperationId(prefix)) throw new HttpFail(400, 'invalid_operation', 'invalid operationPrefix');
-      const jobs = d.jobs.list(prefix ?? undefined, ctx.auth?.role ?? d.role);
+      const jobs = d.jobs.list(prefix ?? undefined, jobReadRole(d.role, ctx.auth?.role));
       await Promise.all(jobs.map((job) => d.jobs.flush(job.id)));
       return { status: 200, body: { jobs } };
     } },
 
     { method: 'GET', re: /^\/api\/jobs\/([0-9a-f-]{36})$/, roles: ['builder', 'runtime'], handler: async (ctx) => {
-      jobOrFail(d, ctx.params[0] ?? '');
-      await d.jobs.flush(ctx.params[0] ?? '');
-      return { status: 200, body: jobOrFail(d, ctx.params[0] ?? '') };
+      const job = readJob(d.jobs, ctx.params[0] ?? '', d.role, ctx.auth?.role);
+      await d.jobs.flush(job.id);
+      return { status: 200, body: job };
     } },
 
     { method: 'GET', re: /^\/api\/jobs\/([0-9a-f-]{36})\/log$/, roles: ['builder', 'runtime'], handler: async (ctx) => {
-      const id = ctx.params[0] ?? '';
-      jobOrFail(d, id);
       if (ctx.query.has('offset')) return { status: 200, body: await cursorLog(d, ctx) };
+      const job = readJob(d.jobs, ctx.params[0] ?? '', d.role, ctx.auth?.role);
       const tail = Number(ctx.query.get('tail') ?? 200);
-      const log = (await d.jobs.readLog(id, Math.min(Math.max(tail, 1), 2000))) ?? '';
+      const log = (await d.jobs.readLog(job.id, Math.min(Math.max(tail, 1), 2000))) ?? '';
       return { status: 200, body: log, contentType: 'text/plain; charset=utf-8' };
     } },
   ];

@@ -2,12 +2,9 @@
 import { isTerminalJob } from '../shared/job-protocol.js';
 import { HttpFail } from './http-fail.js';
 import type { Route, RouteCtx, RouteDeps } from './route-types.js';
-import { canReadJob, jobRole } from './job-role.js';
+import { readJob } from './job-read.js';
 function jobFor(d: RouteDeps, ctx: RouteCtx) {
-  const job = d.jobs.get(ctx.params[0] ?? '');
-  if (!job) throw new HttpFail(404, 'job_not_found', 'job does not exist');
-  if (!ctx.auth || !canReadJob(job, ctx.auth.role)) throw new HttpFail(403, 'wrong_role', `job requires ${jobRole(job)} credentials`);
-  return job;
+  return readJob(d.jobs, ctx.params[0] ?? '', d.role, ctx.auth?.role);
 }
 function cursor(raw: string | null, fallback: number, max = Number.MAX_SAFE_INTEGER): number {
   if (raw === null) return fallback;
