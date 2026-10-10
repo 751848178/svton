@@ -82,7 +82,7 @@ agent-web:   LocaleProvider + Drawer(侧栏) + Modal + NotificationContainer + T
 | Badge | count/dot/max/offset | P1: status 语义(processing/fail)、独立色默认走 token |
 | Avatar(+Group) | 图片回退/尺寸/group max | P2: srcSet/失败重试/超量 popover |
 | Card | title/extra/cover/actions/hoverable | P2: 阴影层级、loading 骨架 |
-| Collapse | 单开无互斥/手写高度动画 | **P1: 真 <button>/aria 补全/accordion 模式/受控** |
+| Collapse | 单开无互斥/手写高度动画 | **P1: 真 `<button>`/aria 补全/accordion 模式/受控** |
 | ScrollArea | overflow 封装/hideScrollbar | P2: 自定义滚动条 |
 | InfiniteScroll | IntersectionObserver/loading/end | P1: 无 IO 环境降级、文案 i18n |
 | ProgressState | percent/status/text | P1: role=progressbar + aria-valuetext |
