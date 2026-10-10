@@ -3,11 +3,12 @@ import path from 'node:path';
 import { loadProject } from './project-context.js';
 import { inspectProject } from './inspect-project.js';
 import type { ProjectInput } from './contracts.js';
+import type { PrivatePlanOptions } from './private-snapshot.js';
 
 /** Readiness checks are explicit about verification level and never provision a machine. */
-export async function diagnoseProject(input: ProjectInput) {
+export async function diagnoseProject(input: ProjectInput, options: PrivatePlanOptions = {}) {
   const c = await loadProject(input);
-  const live = await inspectProject(input);
+  const live = await inspectProject(input, options);
   const checks: Array<{ name: string; ok: boolean; level: string; detail: string }> = [
     { name: 'node', ok: Number(process.versions.node.split('.')[0]) >= 20, level: 'local', detail: process.version },
     { name: 'configuration', ok: true, level: 'validated', detail: 'Configuration and schemaVersion: 2 specification validated' },

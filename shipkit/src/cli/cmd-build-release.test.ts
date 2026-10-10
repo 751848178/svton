@@ -33,19 +33,21 @@ mock.module('./builder-lease.js', { namedExports: { withBuilderLease: async (o: 
   return { value: await o.run({ url: 'http://builder.invalid', token: 'mock' }), release: { builderRelease: 'static' } };
 } } });
 mock.module('../shared/http.js', { namedExports: {
+  ApiError: class extends Error {},
   api: async (url: string, _token: string, _method: string, route: string, body: any) => {
     requests.push({ route, body });
-    if (route === '/api/status') return { role: url.includes('builder') ? 'builder' : 'runtime', auth: { capabilities: ['deployment-identity-v1', 'multi-service-v2'] } };
+    if (route === '/api/status') return { role: url.includes('builder') ? 'builder' : 'runtime', version: 'fixture', workRoot: '/fixture', docker: true, auth: { role: url.includes('builder') ? 'builder' : 'runtime', capabilities: ['deployment-identity-v1', 'multi-service-v2'] } };
     if (route.startsWith('/api/group-state')) return state;
-    const jobId = String(requests.length);
+    if (route.startsWith('/api/jobs/')) return jobs.get(route.split('/')[3] ?? '');
+    const jobId = `00000000-0000-4000-8000-${String(requests.length).padStart(12, '0')}`;
     if (route === '/api/build') {
       await beforeBuild?.();
-      jobs.set(jobId, { status: 'succeeded', result: { tag: body.tag ?? 'default-tag', arch: body.spec.platform ?? 'linux/amd64' } });
+      jobs.set(jobId, { id: jobId, type: 'build', createdAt: '', updatedAt: '', status: 'succeeded', result: { tag: body.tag ?? 'default-tag', arch: body.spec.platform ?? 'linux/amd64' } });
     } else if (route === '/api/push') {
       const ref = `registry.invalid/ns/${body.name}`;
       const imageRef = pinned === 'none' ? `${ref}:${body.tag}` : `${ref}@${pinned === 'same' ? digest : 'sha256:' + 'b'.repeat(64)}`;
-      jobs.set(jobId, { status: 'succeeded', result: { imageRef, digest } });
-    } else jobs.set(jobId, { status: 'succeeded', result: { app: body.app, releaseId: 'new-release', changedServices: Object.keys(body.changed ?? {}) } });
+      jobs.set(jobId, { id: jobId, type: 'push', createdAt: '', updatedAt: '', status: 'succeeded', result: { imageRef, digest } });
+    } else jobs.set(jobId, { id: jobId, type: 'group-deploy', createdAt: '', updatedAt: '', status: 'succeeded', result: { app: body.app, releaseId: 'new-release', changedServices: Object.keys(body.changed ?? {}) } });
     return { jobId };
   },
   apiUpload: async () => ({ id: '11111111-1111-1111-1111-111111111111' }),

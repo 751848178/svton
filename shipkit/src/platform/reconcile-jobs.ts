@@ -1,4 +1,4 @@
-import { api } from '../shared/http.js';
+import { AgentClient, type AgentPorts } from '../client/agent-client.js';
 import { resolveTargetToken } from '../shared/credentials.js';
 import { readState, stateFileFor } from '../providers/builder-state.js';
 import type { Job } from '../shared/types.js';
@@ -30,7 +30,8 @@ export async function builderHandle(c: ProjectContext) {
 
 /** Discover remote jobs even if the controller died before saving their IDs. */
 export async function discoverJobs(c: ProjectContext, refs: RemoteJobRef[], executionId?: string,
-  roles: Array<'runtime' | 'builder'> = ['runtime', 'builder']) {
+  roles: Array<'runtime' | 'builder'> = ['runtime', 'builder'], ports: AgentPorts = {}) {
+  const client = new AgentClient(ports);
   const handles = { runtime: c.runtime, builder: roles.includes('builder') ? await builderHandle(c) : null };
   const merged = new Map(refs.map((ref) => [ref.jobId, ref]));
   if (executionId) {
@@ -38,8 +39,8 @@ export async function discoverJobs(c: ProjectContext, refs: RemoteJobRef[], exec
       const handle = handles[agentRole];
       if (!handle) continue;
       const prefix = `${executionId}:`;
-      const page = await api<{ jobs: Job[] }>(handle.url, handle.token, 'GET', `/api/jobs?operationPrefix=${encodeURIComponent(prefix)}`, undefined, 20_000, handle);
-      for (const job of page.jobs) {
+      const jobs = await client.call(handle, 'listJobs', { operationPrefix: prefix });
+      for (const job of jobs) {
         const correlation = operationRole(job, prefix);
         if (!correlation || correlation.agentRole !== agentRole) continue;
         merged.set(job.id, { ...merged.get(job.id), jobId: job.id, ...correlation,

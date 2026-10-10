@@ -5,10 +5,10 @@
 import { existsSync, readFileSync } from 'node:fs';
 import path from 'node:path';
 import type { Logger } from '../shared/log.js';
-import { api } from '../shared/http.js';
+import { AgentClient, type AgentPorts } from '../client/agent-client.js';
 import { createLogger } from '../shared/log.js';
 import type { GroupDeployResult, GroupConfigRef, RuntimeConfigMode } from '../shared/group-protocol.js';
-import type { GroupDeployRequest } from '../shared/group-protocol.js';
+import type { GroupDeployRequest, GroupRollbackRequest } from '../shared/group-protocol.js';
 import type { ProjectSpec } from '../shared/spec-v2.js';
 import type { ShipConfig } from '../shared/types.js';
 import { CliError } from './errors.js';
@@ -17,7 +17,7 @@ import { waitAndReport } from './job-report.js';
 import { requireGroupProtocol } from './deployment-protocol.js';
 import type { GroupBuildManifest } from './pipeline-multi.js';
 
-export interface GroupDeployPipelineOptions {
+export interface GroupDeployPipelineOptions extends AgentPorts {
   config: ShipConfig;
   cwd: string;
   logger: Logger;
@@ -53,12 +53,12 @@ export function readServiceEnvFiles(cwd: string, spec: ProjectSpec, selection: s
 }
 
 export async function runGroupDeployPipeline(o: GroupDeployPipelineOptions): Promise<GroupDeployResult & { target: string }> {
-  const log = o.logger;
+  const log = o.logger, client = new AgentClient(o);
   const { name, target } = resolveTarget(o.config, o.targetName);
   const env = name; // the runtime target IS the environment identity
-  const rt = await requireGroupProtocol(target, `runtime.targets.${name}`);
-  if (o.baseReleaseId !== undefined) await requireFeature(rt, 'group-baseline-v1');
-  if (o.configRefs && Object.keys(o.configRefs).length) await requireFeature(rt, 'group-config-ref-v1');
+  const rt = await requireGroupProtocol(target, `runtime.targets.${name}`, client.ports);
+  if (o.baseReleaseId !== undefined) await requireFeature(rt, 'group-baseline-v1', client.ports);
+  if (o.configRefs && Object.keys(o.configRefs).length) await requireFeature(rt, 'group-config-ref-v1', client.ports);
 
   const changed: GroupDeployRequest['changed'] = {};
   for (const [svc, built] of Object.entries(o.manifest.services)) {
@@ -91,8 +91,8 @@ export async function runGroupDeployPipeline(o: GroupDeployPipelineOptions): Pro
   log.info('deploying group', { app: o.spec.name, services: Object.keys(changed), target: name });
   const handle = { url: rt.url, token: rt.token, ...(rt.caFile ? { caFile: rt.caFile } : {}) };
   const operationId = await log.operationId?.('deploy', undefined, handle);
-  if (operationId) await requireFeature(rt, 'jobs-operation-v1');
-  const started = await api<{ jobId: string }>(rt.url, rt.token, 'POST', '/api/deploy-group', {
+  if (operationId) await requireFeature(rt, 'jobs-operation-v1', client.ports);
+  const started = await client.call(rt, 'deployGroup', {
     schemaVersion: 2,
     app: o.spec.name,
     project: o.project,
@@ -101,8 +101,8 @@ export async function runGroupDeployPipeline(o: GroupDeployPipelineOptions): Pro
     changed,
     ...(o.baseReleaseId !== undefined ? { baseReleaseId: o.baseReleaseId } : {}),
     ...(operationId ? { operationId } : {}),
-  } satisfies GroupDeployRequest, 20_000, rt.caFile ? { caFile: rt.caFile } : {});
-  const job = await waitAndReport(handle, started.jobId, 'deploy', log, o.timeoutMs);
+  } satisfies GroupDeployRequest);
+  const job = await waitAndReport(handle, started.jobId, 'deploy', log, o.timeoutMs, client.ports);
   const result = job.result as GroupDeployResult;
   return { ...result, target: name };
 }
@@ -117,19 +117,20 @@ export async function runGroupRollbackCli(o: {
   targetName?: string;
   logger?: Logger;
   timeoutMs?: number;
-}): Promise<GroupDeployResult & { target: string }> {
+} & AgentPorts): Promise<GroupDeployResult & { target: string }> {
+  const client = new AgentClient(o);
   const { name, target } = resolveTarget(o.config, o.targetName);
-  const rt = await requireGroupProtocol(target, `runtime.targets.${name}`);
-  if (o.targetReleaseId) await requireFeature(rt, 'group-target-rollback-v1');
-  const body: Record<string, unknown> = { app: o.app, project: o.project, env: name };
+  const rt = await requireGroupProtocol(target, `runtime.targets.${name}`, client.ports);
+  if (o.targetReleaseId) await requireFeature(rt, 'group-target-rollback-v1', client.ports);
+  const body: GroupRollbackRequest = { app: o.app, project: o.project, env: name };
   if (o.services) body.services = o.services;
   if (o.baseReleaseId) body.baseReleaseId = o.baseReleaseId;
   if (o.targetReleaseId) body.targetReleaseId = o.targetReleaseId;
   const operationId = await o.logger?.operationId?.('deploy', undefined, rt);
-  if (operationId) { await requireFeature(rt, 'jobs-operation-v1'); body.operationId = operationId; }
-  const started = await api<{ jobId: string }>(rt.url, rt.token, 'POST', '/api/rollback-group', body, 20_000, rt.caFile ? { caFile: rt.caFile } : {});
+  if (operationId) { await requireFeature(rt, 'jobs-operation-v1', client.ports); body.operationId = operationId; }
+  const started = await client.call(rt, 'rollbackGroup', body);
   o.logger?.info('rollback started', { app: o.app, target: name, jobId: started.jobId });
-  const job = await waitAndReport(rt, started.jobId, 'deploy', o.logger ?? createLogger(false), o.timeoutMs ?? 10 * 60_000);
+  const job = await waitAndReport(rt, started.jobId, 'deploy', o.logger ?? createLogger(false), o.timeoutMs ?? 10 * 60_000, client.ports);
   if (job.status === 'cancelled') throw new CliError('group rollback cancelled at a safe checkpoint', 130);
   if (job.status === 'failed') {
     const recovery = (job.result as { recovery?: { succeeded: boolean } } | undefined)?.recovery;
@@ -139,7 +140,7 @@ export async function runGroupRollbackCli(o: {
   return { ...result, target: name };
 }
 
-async function requireFeature(rt: { url: string; token: string; caFile?: string }, feature: string): Promise<void> {
-  const status = await api<{ auth?: { capabilities?: string[] } }>(rt.url, rt.token, 'GET', '/api/status', undefined, 15_000, rt.caFile ? { caFile: rt.caFile } : {});
+async function requireFeature(rt: { url: string; token: string; caFile?: string }, feature: string, ports: AgentPorts): Promise<void> {
+  const status = await new AgentClient(ports).call(rt, 'status', {}, 15_000);
   if (!status.auth?.capabilities?.includes(feature)) throw new CliError(`runtime agent does not support ${feature}; upgrade it explicitly before using this operation`);
 }

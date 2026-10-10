@@ -3,6 +3,7 @@ import type { ResolvedTarget } from '../shared/credentials.js';
 import type { ProjectSpec } from '../shared/spec-v2.js';
 import type { GroupConfigRef, GroupStateView } from '../shared/group-protocol.js';
 import type { SourceSnapshot, RepositoryResolveOptions } from './repository-contracts.js';
+import type { AgentPorts } from '../client/agent-client.js';
 
 /** Private DTO: encrypted by the host application, never included in a public plan. */
 export type ExecutionKind = 'release' | 'rollback' | 'config-only';
@@ -30,7 +31,7 @@ export interface PrivateProjectSnapshot {
   currentReleaseId?: string;
 }
 export type PrivateExecutionSnapshot = PrivateProjectSnapshot;
-export interface PrivatePlanOptions {
+export interface PrivatePlanOptions extends AgentPorts {
   repository?: RepositoryResolveOptions;
   onPrivateSnapshot?: (snapshot: PrivateProjectSnapshot) => Promise<void>;
   runtimeConfiguration?: {

@@ -33,7 +33,7 @@ test('cleanup archives task builder jobs through complete cursors and refuses un
     fixture.mode.complete = false;
     await assert.rejects(archiveForCleanup(fixture.input, [], hooks, fixture.plan, 'instance-test'), /not flushed|incomplete|complete/i);
     fixture.mode.complete = true;
-    const pendingRef = { jobId: 'job-build', agentRole: 'builder', urlRef: 'http://127.0.0.1:9', stageKey: 'build', status: 'running' } satisfies RemoteJobRef;
+    const pendingRef = { jobId: '00000000-0000-4000-8000-000000000001', agentRole: 'builder', urlRef: 'http://127.0.0.1:9', stageKey: 'build', status: 'running' } satisfies RemoteJobRef;
     await assert.rejects(archiveForCleanup(fixture.input, [pendingRef], hooks, fixture.plan, 'instance-test'), /endpoint no longer matches/);
     await assert.rejects(archiveForCleanup(fixture.input, [], hooks, fixture.plan, 'different-instance'), /ownership changed/);
     const changedPlan = { ...fixture.plan, detail: { ...fixture.plan.detail, configDigest: 'wrong-digest' } };
@@ -56,9 +56,9 @@ async function cleanupFixture() {
   const agent = createServer((request, response) => {
     response.setHeader('Content-Type', 'application/json');
     const url = new URL(request.url ?? '/', 'http://fixture');
-    const job = { id: 'job-build', type: 'build', status: mode.status, operationId: 'cleanup-test:build:api', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), cancellable: true };
+    const job = { id: '00000000-0000-4000-8000-000000000001', type: 'build', status: mode.status, operationId: 'cleanup-test:build:api', createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(), cancellable: true };
     if (url.pathname === '/api/jobs') response.end(JSON.stringify({ jobs: [job] }));
-    else if (url.pathname === '/api/jobs/job-build') response.end(JSON.stringify(job));
+    else if (url.pathname === '/api/jobs/00000000-0000-4000-8000-000000000001') response.end(JSON.stringify(job));
     else if (url.pathname.endsWith('/log')) {
       const offset = Number(url.searchParams.get('offset') ?? 0);
       response.end(JSON.stringify({ text: Buffer.from(text).subarray(offset).toString(), nextOffset: logBytes, totalBytes: logBytes, complete: mode.complete }));

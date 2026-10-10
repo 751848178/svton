@@ -25,7 +25,7 @@ test('event schemas preserve controlled refs, probe status and recovery while un
     source, configRef, message: '127.0.0.1 sha256 a1', constructor: 'a1' };
   await sink.emit({ type: 'stage', stageKey: 'deploy', status: 'succeeded', detail: { result, unknown: { jobId: 'a1' } } });
   await sink.emit({ type: 'recovery', status: 'failed', detail: { attempted: true, succeeded: false, target: image, verification: 'failed', detail: 'a1', unknown: { id: 'a1' } } });
-  await sink.emit({ type: 'remote-event', stageKey: 'verify', detail: { jobId: 'job1', phase: 'verify', event: 'probe', seq: 1, ts: '2026-10-09', service: 'api1', detail: 'failed', unknown: 'a1' } });
+  await sink.emit({ type: 'remote-event', stageKey: 'verify', detail: { jobId: '00000000-0000-4000-8000-000000000001', phase: 'verify', event: 'probe', seq: 1, ts: '2026-10-09', service: 'api1', detail: 'failed', unknown: 'a1' } });
   await sink.emit({ type: 'diagnostic', detail: { id: 'a1', status: 'a1', result: { imageRef: image }, number: 1, flag: false }, message: 'a1' });
   const stored = events[0]!.detail!.result as typeof result;
   assert.equal(stored.releaseId, 'release1'); assert.deepEqual(stored.changedRefs, { api1: image });
@@ -33,7 +33,7 @@ test('event schemas preserve controlled refs, probe status and recovery while un
   assert.equal(stored.services.api1.imageRef, image); assert.equal(stored.services.api1.hasEnv, true);
   assert.doesNotMatch(stored.message, /127\.0\.0\.1|sha256|a1/); assert.doesNotMatch(stored.constructor as unknown as string, /a1/);
   assert.equal(events[1]!.detail!.target, image); assert.equal(events[1]!.detail!.succeeded, false); assert.equal(events[1]!.detail!.verification, 'failed');
-  assert.equal(events[2]!.detail!.detail, 'failed'); assert.equal(events[2]!.detail!.jobId, 'job1'); assert.equal(events[2]!.detail!.seq, 1);
+  assert.equal(events[2]!.detail!.detail, 'failed'); assert.equal(events[2]!.detail!.jobId, '00000000-0000-4000-8000-000000000001'); assert.equal(events[2]!.detail!.seq, 1);
   assert(!JSON.stringify(events[3]!.detail).includes('a1')); assert.equal(typeof events[3]!.detail!.number, 'string');
   assert.notEqual((events[3]!.detail!.result as { imageRef: string }).imageRef, image);
 });
@@ -44,14 +44,14 @@ test('durable intent and job refs survive JSON reload and real HTTP restart reco
   const ledger = path.join(directory, 'events.json'), events: ExecutionEvent[] = [], taskId = 'sha256-task1';
   const imageRef = `example/api@sha256:${'a1'.repeat(32)}`;
   const result = { app: 'app1', releaseId: 'release1', previousReleaseId: 'parent1', changedServices: ['api1'], inheritedServices: [], changedRefs: { api1: imageRef }, verification: 'passed' };
-  const job: Job = { id: 'job1', type: 'group-deploy', operationId: `${taskId}:deploy:group`, status: 'succeeded', createdAt: '', updatedAt: '', result };
+  const job: Job = { id: '00000000-0000-4000-8000-000000000001', type: 'group-deploy', operationId: `${taskId}:deploy:group`, status: 'succeeded', createdAt: '', updatedAt: '', result };
   const journal: JobEvent[] = [{ seq: 1, ts: '2026-10-09', phase: 'verify', event: 'probe', service: 'api1', detail: 'succeeded' }];
   const server = createServer((req, res) => {
     res.setHeader('Content-Type', 'application/json'); const route = req.url ?? '';
     if (route.startsWith('/api/jobs?')) res.end(JSON.stringify({ jobs: [job] }));
     else if (route.includes('/log?')) res.end(JSON.stringify({ text: '', nextOffset: 0, totalBytes: 0, complete: true }));
     else if (route.includes('/events?')) { const after = Number(new URL(route, 'http://localhost').searchParams.get('after') ?? 0); res.end(JSON.stringify({ events: journal.filter(e => e.seq > after), nextSeq: 1, complete: true })); }
-    else if (route === '/api/jobs/job1') res.end(JSON.stringify(job));
+    else if (route === '/api/jobs/00000000-0000-4000-8000-000000000001') res.end(JSON.stringify(job));
     else { res.statusCode = 404; res.end('{}'); }
   });
   await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));

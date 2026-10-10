@@ -1,6 +1,6 @@
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
-import { api } from '../shared/http.js';
+import { AgentClient } from '../client/agent-client.js';
 import { isTerminalJob, type Job } from '../shared/job-protocol.js';
 import { readState, stateFileFor } from '../providers/builder-state.js';
 import { EventSink } from './event-sink.js';
@@ -16,6 +16,8 @@ export async function archiveForCleanup(
   input: ProjectInput, refs: RemoteJobRef[], hooks: ExecutionHooks,
   plan?: ExecutionPlan, expectedLeaseRef?: string,
 ): Promise<{ archivedJobs: number; leaseRef?: string }> {
+  const client = new AgentClient(hooks);
+  hooks = { ...hooks, ...client.ports };
   if (!hooks.executionId || !/^[A-Za-z0-9._-]{1,80}$/.test(hooks.executionId)) throw new Error('Cleanup requires a durable task execution ID');
   const c = await loadProject(input, plan?.sourceMode);
   if (c.snapshot) await assertSnapshotTrust(c);
@@ -46,7 +48,7 @@ export async function archiveForCleanup(
   if (builderRefs.some((ref) => publicUrl(ref.urlRef) !== publicUrl(state.url!))) {
     throw new Error('Builder endpoint no longer matches the task; refusing cleanup');
   }
-  const discovered = await discoverJobs(c, builderRefs, hooks.executionId, ['builder']);
+  const discovered = await discoverJobs(c, builderRefs, hooks.executionId, ['builder'], client.ports);
   const handle = discovered.handles.builder;
   if (!handle) throw new Error('Builder is unavailable; refusing destruction before task evidence is archived');
   const sink = new EventSink(hooks, privateValues(c));
@@ -54,7 +56,7 @@ export async function archiveForCleanup(
   let archivedJobs = 0;
   for (const ref of discovered.refs) {
     if (publicUrl(handle.url) !== publicUrl(ref.urlRef)) throw new Error('Builder endpoint no longer matches the task; refusing cleanup');
-    const job = await api<Job>(handle.url, handle.token, 'GET', `/api/jobs/${ref.jobId}`, undefined, 20_000, handle);
+    const job = await client.call(handle, 'getJob', { jobId: ref.jobId });
     if (!job.operationId?.startsWith(`${hooks.executionId}:`)) throw new Error('Builder job does not belong to this task; refusing cleanup');
     if (!isTerminalJob(job.status)) throw new Error('Builder task is still active; refusing cleanup until remote work is terminal');
     await observer.observe({ handle, jobId: ref.jobId,

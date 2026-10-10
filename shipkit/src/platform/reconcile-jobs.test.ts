@@ -29,16 +29,16 @@ function context(runtimeUrl: string, builderUrl = runtimeUrl): ProjectContext {
 }
 
 test('both-role Agent discovery preserves runtime deployment role and archived offsets', async (t) => {
-  const jobs = [job('deploy-1', 'group-deploy', 'task:deploy:group'), job('rollback-1', 'group-rollback', 'task:deploy:group'),
-    job('build-1', 'build', 'task:build:backend'), job('push-1', 'push', 'task:push:backend'),
-    job('foreign', 'group-deploy', 'other:deploy:group')];
+  const jobs = [job('00000000-0000-4000-8000-000000000001', 'group-deploy', 'task:deploy:group'), job('00000000-0000-4000-8000-000000000002', 'group-rollback', 'task:deploy:group'),
+    job('00000000-0000-4000-8000-000000000003', 'build', 'task:build:backend'), job('00000000-0000-4000-8000-000000000004', 'push', 'task:push:backend'),
+    job('00000000-0000-4000-8000-000000000005', 'group-deploy', 'other:deploy:group')];
   const stub = await agent(jobs);
   t.after(stub.close);
-  const existing: RemoteJobRef = { jobId: 'deploy-1', agentRole: 'builder', stageKey: 'deploy', urlRef: stub.url, logOffset: 128, eventOffset: 700 };
+  const existing: RemoteJobRef = { jobId: '00000000-0000-4000-8000-000000000001', agentRole: 'builder', stageKey: 'deploy', urlRef: stub.url, logOffset: 128, eventOffset: 700 };
   const result = await discoverJobs(context(stub.url), [existing], 'task');
   assert.equal(result.refs.length, 4);
   assert.deepEqual(result.refs.map((ref) => [ref.jobId, ref.agentRole, ref.stageKey]), [
-    ['deploy-1', 'runtime', 'deploy'], ['rollback-1', 'runtime', 'deploy'], ['build-1', 'builder', 'build'], ['push-1', 'builder', 'push'],
+    ['00000000-0000-4000-8000-000000000001', 'runtime', 'deploy'], ['00000000-0000-4000-8000-000000000002', 'runtime', 'deploy'], ['00000000-0000-4000-8000-000000000003', 'builder', 'build'], ['00000000-0000-4000-8000-000000000004', 'builder', 'push'],
   ]);
   assert.equal(result.refs[0]?.eventOffset, 700);
   assert.equal(result.refs[0]?.logOffset, 128);
@@ -46,7 +46,7 @@ test('both-role Agent discovery preserves runtime deployment role and archived o
 });
 
 test('builder services named group retain their identity and use the builder endpoint', async (t) => {
-  const jobs = [job('deploy-1', 'group-deploy', 'task:deploy:group'), job('build-1', 'build', 'task:build:group'), job('push-1', 'push', 'task:push:group')];
+  const jobs = [job('00000000-0000-4000-8000-000000000001', 'group-deploy', 'task:deploy:group'), job('00000000-0000-4000-8000-000000000003', 'build', 'task:build:group'), job('00000000-0000-4000-8000-000000000004', 'push', 'task:push:group')];
   const runtime = await agent(jobs);
   const builder = await agent(jobs);
   t.after(runtime.close);
@@ -58,15 +58,15 @@ test('builder services named group retain their identity and use the builder end
 });
 
 test('job type and operation stage disagreement refuses unsafe reconciliation', async (t) => {
-  const stub = await agent([job('conflict', 'group-deploy', 'task:build:backend')]);
+  const stub = await agent([job('00000000-0000-4000-8000-000000000006', 'group-deploy', 'task:build:backend')]);
   t.after(stub.close);
   await assert.rejects(discoverJobs(context(stub.url), [], 'task'), /inconsistent operation correlation/);
 });
 
 test('builder-only cleanup discovery does not depend on runtime connectivity', async (t) => {
-  const builder = await agent([job('build-1', 'build', 'task:build:backend')]);
+  const builder = await agent([job('00000000-0000-4000-8000-000000000003', 'build', 'task:build:backend')]);
   t.after(builder.close);
   const { refs } = await discoverJobs(context('http://127.0.0.1:1', builder.url), [], 'task', ['builder']);
-  assert.deepEqual(refs.map((ref) => [ref.jobId, ref.agentRole, ref.urlRef]), [['build-1', 'builder', builder.url]]);
+  assert.deepEqual(refs.map((ref) => [ref.jobId, ref.agentRole, ref.urlRef]), [['00000000-0000-4000-8000-000000000003', 'builder', builder.url]]);
   assert.equal(builder.paths.length, 1);
 });

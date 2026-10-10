@@ -11,12 +11,25 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { digestRef, uploadFrozenSource } from './pipeline.js';
 import { freezeSourceDir } from './source-freeze.js';
-import { startStubAgent } from './init/wizard-fixtures.js';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import type { BuilderHandle } from '../providers/provider.js';
 import type { Logger } from '../shared/log.js';
 import type { ShipSpec } from '../shared/types.js';
 
 const noopLog: Logger = { info() {}, warn() {}, error() {} };
+
+async function startStubAgent() {
+  const requests: Array<{ path: string; auth: string | undefined }> = [];
+  const server = createServer((req, res) => {
+    requests.push({ path: req.url ?? '', auth: req.headers.authorization }); req.resume();
+    req.on('end', () => { res.setHeader('Content-Type', 'application/json');
+      res.end(JSON.stringify({ id: '00000000-0000-4000-8000-000000000001' })); });
+  });
+  await new Promise<void>(resolve => server.listen(0, '127.0.0.1', resolve));
+  return { requests, url: `http://127.0.0.1:${(server.address() as AddressInfo).port}`,
+    close: () => new Promise<void>((resolve, reject) => server.close(error => error ? reject(error) : resolve())) };
+}
 
 test('digestRef preserves a matching pinned ref and rejects a conflicting digest', () => {
   const digest = 'sha256:' + 'a'.repeat(64);

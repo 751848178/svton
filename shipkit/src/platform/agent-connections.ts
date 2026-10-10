@@ -1,6 +1,7 @@
 import { loadConfig } from '../shared/config.js';
 import { resolveTargetToken } from '../shared/credentials.js';
-import { api, ApiError } from '../shared/http.js';
+import { AgentClient, type AgentPorts } from '../client/agent-client.js';
+import { AgentTransportError } from '../client/transport-error.js';
 import { publicUrl } from './project-context.js';
 import type { AgentRole, AgentStatus, ShipConfig, TargetConfig } from '../shared/types.js';
 import type { ProjectInput } from './contracts.js';
@@ -36,7 +37,7 @@ export async function listProjectAgentConnections(input: ProjectInput): Promise<
 function role(value: unknown): AgentRole | undefined { return ['builder', 'runtime', 'both'].includes(String(value)) ? value as AgentRole : undefined; }
 function compatible(actual: AgentRole | undefined, expected: 'runtime' | 'builder'): boolean { return actual === 'both' || actual === expected; }
 
-export async function checkProjectAgentConnection(input: ProjectInput, locator: string, expectedEndpoint?: string): Promise<AgentConnectionCheck> {
+export async function checkProjectAgentConnection(input: ProjectInput, locator: string, expectedEndpoint?: string, ports: AgentPorts = {}): Promise<AgentConnectionCheck> {
   const checkedAt = new Date().toISOString();
   const entry = entries(config(input)).find(item => item.locator === locator);
   if (!entry) return { ok: false, checkedAt, error: '该连接已从项目配置中移除，请刷新资源清单' };
@@ -45,7 +46,7 @@ export async function checkProjectAgentConnection(input: ProjectInput, locator: 
   try { target = await resolveTargetToken(entry.target); }
   catch { return { ok: false, checkedAt, error: '连接凭据无法解析，请在本机检查凭据引用' }; }
   try {
-    const status = await api<AgentStatus>(target.url, target.token, 'GET', '/api/status', undefined, 8_000, target);
+    const status = await new AgentClient(ports).call(target, 'status', {}, 8_000);
     const machineRole = role(status?.role);
     const accessRole = role(status?.auth?.role);
     const docker = typeof status?.docker === 'boolean' ? status.docker : undefined;
@@ -54,7 +55,7 @@ export async function checkProjectAgentConnection(input: ProjectInput, locator: 
     return { ok: matched && docker === true, checkedAt, machineRole, accessRole, version, docker,
       ...(!matched ? { error: 'Agent 实际角色或凭据权限与配置用途不符' } : docker !== true ? { error: 'Agent 可连接，但 Docker 尚未确认可用' } : {}) };
   } catch (error) {
-    const status = error instanceof ApiError ? error.status : 0;
+    const status = error instanceof AgentTransportError ? error.status ?? 0 : 0;
     return { ok: false, checkedAt, error: status === 401 || status === 403 ? '连接认证失败，请检查此项目的凭据' : status ? 'Agent 状态接口返回错误，请检查连接' : 'Agent 连接不可达，请检查服务或隧道' };
   }
 }

@@ -24,7 +24,7 @@ class ApiError extends Error { constructor(message: string, readonly status: num
 
 async function api(_url: string, _token: string, method: string, route: string) {
   requests.push(`${method} ${route}`);
-  if (route === '/api/status') return { auth: { capabilities: runtimeCapabilities } };
+  if (route === '/api/status') return { role: 'runtime', version: 'test', workRoot: '/test', docker: true, auth: { role: 'runtime', capabilities: runtimeCapabilities } };
   if (route.includes('/log?')) return { text: '', nextOffset: 0, totalBytes: 0, complete: true };
   if (route.includes('/events?')) return { events: [], nextSeq: 0, complete: true };
   if (method === 'POST' && route === '/api/deploy-group' && mode === 'lost-response') throw new Error('POST response lost after remote acceptance');
@@ -37,7 +37,7 @@ async function runMultiBuildPipeline(o: BuildOptions) {
   for (const stage of ['build', 'push'] as const) {
     for (const service of o.selection) {
       await o.logger.operationId?.(stage, service, context.runtime);
-      const id = `${stage}-${service}`;
+      const id = `00000000-0000-4000-8000-${String((stage === 'build' ? 10 : 20) + o.selection.indexOf(service)).padStart(12, '0')}`;
       await o.logger.observeJob?.({ handle: context.runtime, label: `${stage}:${service}`, jobId: id,
         job: { id, type: stage, status: 'succeeded', createdAt: '', updatedAt: '' } });
     }

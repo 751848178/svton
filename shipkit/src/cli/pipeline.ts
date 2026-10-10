@@ -2,13 +2,15 @@
 // F20 keep-window semantics, F32 env contract, F04/F28 recovery-aware exit codes).
 
 import { existsSync, readFileSync } from 'node:fs';
-import { readFile } from 'node:fs/promises';
 import path from 'node:path';
 import { loadSpecAt } from '../shared/spec-load.js';
 import { gitHeadSha, gitRemote } from '../shared/git.js';
 import { publicGitRepoUrl } from '../shared/git-url.js';
 import { exec } from '../shared/exec.js';
-import { api, apiUpload, fetchLogTail, waitForJob } from '../shared/http.js';
+import { AgentClient, type AgentPorts } from '../client/agent-client.js';
+import type { SourceArtifact } from '../client/operation-contracts.js';
+import { prepareFrozenArtifact } from './pipeline-source.js';
+import { sendBuilderOperation } from './pipeline-builder-send.js';
 import type { Logger } from '../shared/log.js';
 import type { BuildResult, BuildSource, DeployResult, Job, PushResult, ShipConfig, ShipSpec } from '../shared/types.js';
 import type { BuilderHandle } from '../providers/provider.js';
@@ -37,11 +39,10 @@ export async function resolveGitSource(cwd: string, config: ShipConfig, log: Log
 /** upload the ONE frozen source artifact (S01/S03): the caller froze the tree
  *  (literal envFile exclusions applied by our code) BEFORE any machine was
  *  prepared — exactly that tarball, whose content the manifest digest covers */
-export async function uploadFrozenSource(handle: BuilderHandle, frozen: FrozenSource, log: Logger): Promise<BuildSource> {
-  const bytes = await readFile(frozen.tarball);
-  if (bytes.length > 500 * 1024 * 1024) throw new CliError(`source tarball is ${Math.round(bytes.length / 1048576)}MB (limit 500MB)`);
-  log.info('uploading frozen source tarball', { bytes: bytes.length, files: frozen.files, digest: frozen.contentDigest });
-  const { id } = await apiUpload(handle.url, handle.token, bytes, 10 * 60_000, handle.caFile ? { caFile: handle.caFile } : {});
+export async function uploadFrozenSource(handle: BuilderHandle, frozen: FrozenSource, log: Logger, ports: AgentPorts = {}, artifact?: SourceArtifact): Promise<BuildSource> {
+  const client = new AgentClient(ports), captured = artifact ?? await prepareFrozenArtifact(frozen, client.ports);
+  log.info('uploading frozen source tarball', { bytes: captured.bytes, files: frozen.files, digest: frozen.contentDigest });
+  const { id } = await client.uploadSource(handle, captured);
   return { type: 'tarball', id };
 }
 
@@ -78,8 +79,8 @@ export async function runBuildPipeline(o: {
   tag?: string;
   keepBuilder?: boolean;
   timeoutMs: number;
-}): Promise<BuildOutcome> {
-  const log = o.logger;
+} & AgentPorts): Promise<BuildOutcome> {
+  const log = o.logger, client = new AgentClient(o);
   const spec = loadSpecAt(o.cwd);
   const fromDir = o.fromDir ? path.resolve(o.cwd, o.fromDir) : undefined;
   const project = await resolveProjectId(o.cwd, o.config, fromDir);
@@ -89,24 +90,24 @@ export async function runBuildPipeline(o: {
   // is the only thing uploaded, immune to concurrent workspace edits
   const envFiles = [spec.envFile, o.envFile].filter((f): f is string => Boolean(f));
   const frozen = fromDir ? await freezeSourceDir(fromDir, envFiles, o.cwd) : null;
+  let artifact: SourceArtifact | undefined;
   // the FULL task budget: build wait + push wait + upload/overhead (RA03)
   const taskBudgetMs = o.timeoutMs * 2 + 15 * 60_000;
   const runTask = async (handle: BuilderHandle): Promise<BuildOutcome> => {
     const source = frozen
-      ? await uploadFrozenSource(handle, frozen, log)
+      ? await uploadFrozenSource(handle, frozen, log, client.ports, artifact)
       : await resolveGitSource(o.cwd, o.config, log);
-    const httpOpts = handle.caFile ? { caFile: handle.caFile } : {};
-    const started = await api<{ jobId: string }>(handle.url, handle.token, 'POST', '/api/build', { source, spec, tag: o.tag }, 20_000, httpOpts);
-    const buildJob = await waitAndReport(handle, started.jobId, 'build', log, o.timeoutMs);
+    const started = await sendBuilderOperation(client, handle, 'build', { source, spec, tag: o.tag });
+    const buildJob = await waitAndReport(handle, started.jobId, 'build', log, o.timeoutMs, client.ports);
     const build = buildJob.result as BuildResult;
 
-    const pushed = await api<{ jobId: string }>(handle.url, handle.token, 'POST', '/api/push', {
+    const pushed = await sendBuilderOperation(client, handle, 'push', {
       name: spec.name,
       tag: build.tag,
       registry: registry.url,
       namespace: registry.namespace,
-    }, 20_000, httpOpts);
-    const pushJob = await waitAndReport(handle, pushed.jobId, 'push', log, o.timeoutMs);
+    });
+    const pushJob = await waitAndReport(handle, pushed.jobId, 'push', log, o.timeoutMs, client.ports);
     const push = pushJob.result as PushResult;
 
     const imageRef = digestRef(push.imageRef, push.digest);
@@ -116,6 +117,7 @@ export async function runBuildPipeline(o: {
   // leased execution: another CLI cannot destroy this machine mid-task (RA04);
   // release happens on EVERY exit path unless a reuse window / flag kept it (F12/F20)
   try {
+    if (frozen) artifact = await prepareFrozenArtifact(frozen, client.ports);
     const { value } = await withBuilderLease({ config: o.config, keepBuilder: o.keepBuilder, taskBudgetMs, log, run: runTask });
     return value;
   } finally {
@@ -136,8 +138,8 @@ export async function runDeployPipeline(o: {
   keepEnv?: boolean;
   targetName?: string;
   timeoutMs: number;
-}): Promise<DeployResult & { target: string }> {
-  const log = o.logger;
+} & AgentPorts): Promise<DeployResult & { target: string }> {
+  const log = o.logger, client = new AgentClient(o);
   const spec = loadSpecAt(o.cwd);
   const app = o.app ?? spec.name;
   const project = o.project ?? await resolveProjectId(o.cwd, o.config, o.fromDir);
@@ -166,9 +168,9 @@ export async function runDeployPipeline(o: {
 
   log.info('deploying', { app, imageRef, target: name });
   const keepEnv = Boolean(o.keepEnv && envFileContent === undefined);
-  const rt = await requireDeploymentProtocol(target, `runtime.targets.${name}`, keepEnv);
-  const started = await api<{ jobId: string }>(rt.url, rt.token, 'POST', '/api/deploy', { app, project, env, imageRef, spec, envFileContent, keepEnv }, 20_000, rt.caFile ? { caFile: rt.caFile } : {});
-  const job = await waitAndReport({ url: rt.url, token: rt.token, ...(rt.caFile ? { caFile: rt.caFile } : {}) }, started.jobId, 'deploy', log, o.timeoutMs);
+  const rt = await requireDeploymentProtocol(target, `runtime.targets.${name}`, keepEnv, client.ports);
+  const started = await client.call(rt, 'deploySingle', { app, project, env, imageRef, spec, envFileContent, keepEnv });
+  const job = await waitAndReport(rt, started.jobId, 'deploy', log, o.timeoutMs, client.ports);
   const result = job.result as DeployResult;
   return { ...result, target: name };
 }

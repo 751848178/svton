@@ -9,7 +9,7 @@ import { JobObserver } from './job-observer.js';
 import { waitAndReport } from '../cli/job-report.js';
 import { createLogger } from '../shared/log.js';
 
-const terminal: Job = { id: 'deploy-1', type: 'group-deploy', status: 'succeeded', createdAt: '', updatedAt: '', result: { verification: 'passed' } };
+const terminal: Job = { id: '00000000-0000-4000-8000-000000000001', type: 'group-deploy', status: 'succeeded', createdAt: '', updatedAt: '', result: { verification: 'passed' } };
 const entry = (seq: number): JobEvent => ({ seq, ts: 'test', phase: 'prepare', event: 'phase' });
 const emptyLog: JobLogPage = { text: '', nextOffset: 0, totalBytes: 0, complete: true };
 const marked = (e: unknown) => e instanceof Error && (e as Error & { archiveIncomplete?: boolean }).archiveIncomplete === true;

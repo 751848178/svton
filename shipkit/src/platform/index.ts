@@ -14,3 +14,9 @@ export { reconcileTask } from './reconcile-task.js';
 export { archiveForCleanup } from './cleanup-task.js';
 export { listProjectAgentConnections, checkProjectAgentConnection } from './agent-connections.js';
 export type { ConfiguredAgentConnection, ProjectAgentConnections, AgentConnectionCheck } from './agent-connections.js';
+
+
+export type { AgentPorts } from '../client/agent-client.js';
+export type { AgentTransport, AgentCallOptions } from '../client/agent-transport.js';
+export type { AgentRef, RegisteredRef, DirectConnection } from '../client/agent-ref.js';
+export { DirectAgentTransport } from '../client/direct-agent-transport.js';

@@ -1,16 +1,13 @@
 import type { TargetConfig } from '../shared/types.js';
 import { resolveTargetToken } from '../shared/credentials.js';
-import { api } from '../shared/http.js';
+import { AgentClient, type AgentPorts } from '../client/agent-client.js';
 import { DEPLOYMENT_ENV_CAPABILITY, DEPLOYMENT_IDENTITY_CAPABILITY, MULTI_SERVICE_CAPABILITY } from '../shared/deployment-identity.js';
 
 /** Older agents ignore project/env fields: refuse them before any deployment
  *  write, regardless of their package version or otherwise healthy status. */
-export async function requireDeploymentProtocol(target: TargetConfig, at: string, keepEnv = false) {
+export async function requireDeploymentProtocol(target: TargetConfig, at: string, keepEnv = false, ports: AgentPorts = {}) {
   const rt = await resolveTargetToken(target, at);
-  const status = await api<{ role?: string; auth?: { capabilities?: string[] } }>(
-    rt.url, rt.token, 'GET', '/api/status', undefined, 15_000,
-    rt.caFile ? { caFile: rt.caFile } : {},
-  );
+  const status = await new AgentClient(ports).call(rt, 'status', {}, 15_000);
   if (!['runtime', 'both'].includes(status?.role ?? '') || !Array.isArray(status?.auth?.capabilities) || !status.auth.capabilities.includes(DEPLOYMENT_IDENTITY_CAPABILITY)) {
     throw new Error('运行端未声明可用的部署身份隔离能力 — 请升级 ship-agent，确认机器包含 runtime 角色并使用 runtime 凭据；本次未发起部署或回滚');
   }
@@ -23,12 +20,9 @@ export async function requireDeploymentProtocol(target: TargetConfig, at: string
 /** multi-service (v2) releases additionally need group snapshots, selective
  *  activation and in-lock merge on BOTH sides; an old agent must be refused
  *  BEFORE a dynamic builder (money) is ever created */
-export async function requireGroupProtocol(target: TargetConfig, at: string) {
+export async function requireGroupProtocol(target: TargetConfig, at: string, ports: AgentPorts = {}) {
   const rt = await resolveTargetToken(target, at);
-  const status = await api<{ role?: string; auth?: { capabilities?: string[] } }>(
-    rt.url, rt.token, 'GET', '/api/status', undefined, 15_000,
-    rt.caFile ? { caFile: rt.caFile } : {},
-  );
+  const status = await new AgentClient(ports).call(rt, 'status', {}, 15_000);
   if (!['runtime', 'both'].includes(status?.role ?? '') || !Array.isArray(status?.auth?.capabilities) ||
     !status.auth.capabilities.includes(DEPLOYMENT_IDENTITY_CAPABILITY) || !status.auth.capabilities.includes(MULTI_SERVICE_CAPABILITY)) {
     throw new Error(
@@ -40,11 +34,8 @@ export async function requireGroupProtocol(target: TargetConfig, at: string) {
 
 /** builder-side twin: the build request carries target/platform fields an old
  *  builder would reject anyway — refuse it up front with a clear reason */
-export async function assertBuilderGroupCapability(o: { url: string; token: string; caFile?: string }) {
-  const status = await api<{ role?: string; version?: string; auth?: { capabilities?: string[] } }>(
-    o.url, o.token, 'GET', '/api/status', undefined, 15_000,
-    o.caFile ? { caFile: o.caFile } : {},
-  );
+export async function assertBuilderGroupCapability(o: { url: string; token: string; caFile?: string }, ports: AgentPorts = {}) {
+  const status = await new AgentClient(ports).call(o, 'status', {}, 15_000);
   if (!['builder', 'both'].includes(status?.role ?? '') || !Array.isArray(status?.auth?.capabilities) ||
     !status.auth.capabilities.includes(MULTI_SERVICE_CAPABILITY)) {
     throw new Error(

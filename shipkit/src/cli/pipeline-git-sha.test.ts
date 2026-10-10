@@ -11,8 +11,8 @@ const unused = () => { throw new Error('Unexpected boundary invocation'); };
 moduleMock(new URL('../shared/http.js', import.meta.url), { namedExports: { ApiError: class extends Error {}, apiUpload: unused, waitForJob: unused, fetchLogTail: unused,
   api: async (_url: string, _token: string, method: string, route: string) => {
     requests.push(`${method} ${route}`);
-    if (route === '/api/status') return { role: 'builder', auth: { capabilities: ['multi-service-v2'] } };
-    if (route === '/api/build') return { jobId: 'build-fixture' };
+    if (route === '/api/status') return { role: 'builder', version: 'test', workRoot: '/test', docker: true, auth: { role: 'builder', capabilities: ['multi-service-v2'] } };
+    if (route === '/api/build') return { jobId: '00000000-0000-4000-8000-000000000001' };
     if (route === '/api/push') throw new Error('Push must never occur for an unproven SHA');
     throw new Error('Unexpected transport boundary');
   },

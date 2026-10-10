@@ -3,6 +3,7 @@ import type { AgentStatus, Job } from '../shared/types.js';
 import type { GroupConfigRef, GroupServiceSource, RuntimeConfigMode } from '../shared/group-protocol.js';
 import type { RepositorySource, RepositoryRef, SourceSnapshot } from './repository-contracts.js';
 import type { ExecutionKind, PrivateProjectSnapshot } from './private-snapshot.js';
+import type { AgentPorts } from '../client/agent-client.js';
 
 export interface ProjectInput {
   executionKind?: ExecutionKind;
@@ -36,7 +37,7 @@ export interface ExecutionEvent {
   message?: string;
   detail?: Record<string, unknown>;
 }
-export interface ExecutionHooks {
+export interface ExecutionHooks extends AgentPorts {
   executionId?: string;
   emit(event: ExecutionEvent): Promise<void>;
   isCancellationRequested(): Promise<boolean>;

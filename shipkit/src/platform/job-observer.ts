@@ -1,4 +1,5 @@
-import { api, ApiError } from '../shared/http.js';
+import { AgentClient } from '../client/agent-client.js';
+import { AgentTransportError } from '../client/transport-error.js';
 import { isTerminalJob, type JobEventsPage, type JobLogPage } from '../shared/job-protocol.js';
 import type { PipelineJobObservation } from '../shared/log.js';
 import type { ExecutionHooks, RemoteJobRef, StageKey } from './contracts.js';
@@ -11,7 +12,9 @@ export class JobObserver {
   private readonly done = new Set<string>();
   private readonly probes = new Map<string, string>();
   currentStage: StageKey = 'provision';
+  private readonly client: AgentClient;
   constructor(private readonly sink: EventSink, private readonly hooks: ExecutionHooks, initialRefs: RemoteJobRef[] = []) {
+    this.client = new AgentClient(hooks);
     for (const ref of initialRefs) this.refs.set(ref.jobId, { ...ref });
   }
 
@@ -70,10 +73,10 @@ export class JobObserver {
     if (!o.job || isTerminalJob(o.job.status) || this.cancelAttempts.has(o.jobId) || !await this.hooks.isCancellationRequested()) return;
     this.cancelAttempts.add(o.jobId);
     try {
-      await api(o.handle.url, o.handle.token, 'POST', `/api/jobs/${o.jobId}/cancel`, { reason: 'Local platform cancellation' }, 20_000, o.handle);
+      await this.client.call(o.handle, 'cancelJob', { jobId: o.jobId, reason: 'Local platform cancellation' });
       await this.sink.emit({ type: 'cancel', status: 'requested', detail: { jobId: o.jobId } });
     } catch (e) {
-      if (!(e instanceof ApiError) || e.status !== 409) throw e;
+      if (!(e instanceof AgentTransportError) || e.status !== 409) throw e;
       await this.sink.emit({ type: 'cancel', status: 'too-late', message: e.message, detail: { jobId: o.jobId, cancellable: false } });
     }
   }
@@ -83,7 +86,7 @@ export class JobObserver {
     let page: JobLogPage;
     do {
       const offset = ref.logOffset ?? 0;
-      page = await api<JobLogPage>(o.handle.url, o.handle.token, 'GET', `/api/jobs/${o.jobId}/log?offset=${offset}&limit=131072`, undefined, 20_000, o.handle);
+      page = await this.client.call(o.handle, 'logPage', { jobId: o.jobId, offset, limit: 131072 });
       if (typeof page.text !== 'string' || !Number.isSafeInteger(page.nextOffset) || !Number.isSafeInteger(page.totalBytes)
         || page.nextOffset < offset || page.nextOffset > page.totalBytes || typeof page.complete !== 'boolean'
         || Buffer.byteLength(page.text) !== page.nextOffset - offset) throw new Error('Agent lacks complete cursor log archive protocol');
@@ -95,7 +98,7 @@ export class JobObserver {
     let events: JobEventsPage;
     do {
       const after = ref.eventOffset ?? 0;
-      events = await api<JobEventsPage>(o.handle.url, o.handle.token, 'GET', `/api/jobs/${o.jobId}/events?after=${after}`, undefined, 20_000, o.handle);
+      events = await this.client.call(o.handle, 'events', { jobId: o.jobId, after });
       if (!Array.isArray(events.events) || !Number.isSafeInteger(events.nextSeq) || events.nextSeq < after || typeof events.complete !== 'boolean') {
         throw new Error('Agent lacks complete cursor event archive protocol');
       }

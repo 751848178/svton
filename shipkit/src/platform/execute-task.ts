@@ -1,4 +1,4 @@
-import { api } from '../shared/http.js';
+import { AgentClient } from '../client/agent-client.js';
 import { createHash } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import type { AgentStatus } from '../shared/types.js';
@@ -17,10 +17,12 @@ import { configOnlyManifest } from './config-manifest.js';
 import { isRuntimeOnly } from './execution-kind.js';
 
 export async function executeTask(input: ProjectInput, plan: ExecutionPlan, hooks: ExecutionHooks): Promise<ExecutionOutcome> {
+  const client = new AgentClient(hooks);
+  hooks = { ...hooks, ...client.ports };
   if (!input.snapshot && !input.privateSnapshot && hooks.privateExecutionSnapshot) input = { ...input, snapshot: await hooks.privateExecutionSnapshot() };
   if (plan.detail.snapshotVersion && !input.snapshot && !input.privateSnapshot) {
     if (input.repository) throw new Error('Repository publication requires its private execution snapshot');
-    input = { ...input, snapshot: await captureProject(input, { kind: plan.kind, services: plan.selection, sourceMode: plan.sourceMode, keepEnv: plan.keepEnv, configMode: plan.configMode }) };
+    input = { ...input, snapshot: await captureProject(input, { kind: plan.kind, services: plan.selection, sourceMode: plan.sourceMode, keepEnv: plan.keepEnv, configMode: plan.configMode }, client.ports) };
   }
   const c = await loadProject(input, plan.sourceMode);
   let cleanupState = 'not-needed';
@@ -49,9 +51,9 @@ export async function executeTask(input: ProjectInput, plan: ExecutionPlan, hook
     if (latest.fingerprint !== plan.fingerprint || plan.detail.targetKey !== c.targetKey || plan.detail.projectIdentity !== c.identity) {
       throw new Error('Project inputs changed after planning — generate a fresh plan');
     }
-    const state = await fetchGroupState(c.config.runtime.targets[c.targetKey]!, `runtime.targets.${c.targetKey}`, c.spec.name, c.identity, c.targetKey);
+    const state = await fetchGroupState(c.config.runtime.targets[c.targetKey]!, `runtime.targets.${c.targetKey}`, c.spec.name, c.identity, c.targetKey, client.ports);
     if (state.current !== plan.baseReleaseId) throw new Error('Runtime baseline changed after planning — generate a fresh plan');
-    const status = await api<AgentStatus>(c.runtime.url, c.runtime.token, 'GET', '/api/status', undefined, 15_000, c.runtime);
+    const status = await client.call(c.runtime, 'status', {}, 15_000);
     const required = ['jobs-events-v1', 'jobs-log-cursor-v1', 'jobs-cooperative-cancel-v1', 'jobs-operation-v1', 'group-baseline-v1'];
     if (plan.configMode === 'version' || plan.selection.some(name => c.configRefs?.[name] || c.noEnvServices?.includes(name))) required.push('group-config-ref-v1');
     const missing = required.filter(cap => !status.auth?.capabilities?.includes(cap));
@@ -61,7 +63,7 @@ export async function executeTask(input: ProjectInput, plan: ExecutionPlan, hook
       for (const stageKey of ['provision', 'build', 'push', 'cleanup'] as const) await sink.emit({ type: 'stage', stageKey, status: 'skipped' });
       const result = await runGroupRollbackCli({ config: c.config, app: c.spec.name, project: c.identity,
         services: plan.selection, baseReleaseId: plan.baseReleaseId ?? undefined, targetReleaseId: plan.changeReleaseId,
-        targetName: c.targetKey, timeoutMs: 60 * 60_000, logger: log });
+        targetName: c.targetKey, timeoutMs: 60 * 60_000, logger: log, ...client.ports });
       await sink.flush();
       return { status: 'succeeded', output: result, cleanupState, recoveryState,
         remoteReleaseId: result.releaseId, previousReleaseId: result.previousReleaseId };
@@ -86,12 +88,12 @@ export async function executeTask(input: ProjectInput, plan: ExecutionPlan, hook
       selection: plan.selection, fromDir: plan.sourceMode === 'directory' ? c.rootPath : undefined,
       expectedSourceDigest: plan.detail.sourceDigest, keepBuilder: plan.keepBuilder,
       expectedGitSha: plan.detail.gitRef,
-      managedCancellation: true, timeoutMs: 20 * 60_000 });
+      managedCancellation: true, timeoutMs: 20 * 60_000, ...client.ports });
     await sink.checkpoint();
     const result = await runGroupDeployPipeline({ config, cwd: c.rootPath, logger: log, spec: c.spec,
       project: c.identity, manifest, envFiles, keepEnv: plan.keepEnv, targetName: c.targetKey,
       configMode: plan.configMode, configRefs: c.configRefs, noEnvServices: c.noEnvServices,
-      baseReleaseId: plan.baseReleaseId, timeoutMs: 60 * 60_000 });
+      baseReleaseId: plan.baseReleaseId, timeoutMs: 60 * 60_000, ...client.ports });
     await sink.flush();
     return { status: 'succeeded', output: { build: manifest, deploy: result }, cleanupState, recoveryState,
       remoteReleaseId: result.releaseId, previousReleaseId: result.previousReleaseId };

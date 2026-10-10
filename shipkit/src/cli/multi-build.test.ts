@@ -57,7 +57,7 @@ function stubBuilder(): Promise<{ url: string; state: StubState; close: () => Pr
         res.writeHead(status, { 'content-type': 'application/json' });
         res.end(JSON.stringify(payload));
       };
-      if (req.url === '/api/status') return json(200, { role: state.role, version: 'test', auth: { role: state.role, capabilities: state.capabilities } });
+      if (req.url === '/api/status') return json(200, { role: state.role, version: 'test', workRoot: '/test', docker: true, auth: { role: state.role, capabilities: state.capabilities } });
       if (req.url === '/api/sources') {
         const bytes = Buffer.concat(chunks).length;
         return json(201, { id: '01234567-89ab-cdef-0123-456789abcdef', bytes });
@@ -65,26 +65,26 @@ function stubBuilder(): Promise<{ url: string; state: StubState; close: () => Pr
       if (req.url === '/api/build') {
         builds++;
         if (state.failBuildFor && body?.spec?.name === state.failBuildFor) return json(500, { error: { message: `injected build failure for ${state.failBuildFor}` } });
-        return json(202, { jobId: `build-${builds}` });
+        return json(202, { jobId: `00000000-0000-4000-8000-${String(builds).padStart(12, '0')}` });
       }
       if (req.url === '/api/push') {
         const n = (pushes.get(body.name) ?? 0) + 1;
         pushes.set(body.name, n);
         if (state.failPushFor && body?.name === state.failPushFor) return json(500, { error: { message: `injected push failure for ${state.failPushFor}` } });
-        const jobId = `push-${body.name}-${n}`;
+        const jobId = `10000000-0000-4000-8000-${String(pushNames.size + 1).padStart(12, '0')}`;
         pushNames.set(jobId, body.name);
         return json(202, { jobId });
       }
       if (req.url?.startsWith('/api/jobs/')) {
         const id = req.url.split('/')[3] ?? '';
-        if (id.startsWith('build-')) return json(200, { id, status: 'succeeded', result: { name: 'n', tag: `t-${id}`, sha: 'abc1234', arch: state.buildArch } });
+        if (id.startsWith('00000000-')) return json(200, { id, type: id.startsWith('00000000-') ? 'build' : 'push', createdAt: '', updatedAt: '', status: 'succeeded', result: { name: 'n', tag: `t-${id}`, sha: 'abc1234', arch: state.buildArch } });
         const name = pushNames.get(id) ?? 'x';
         const hex = { backend: 'b', admin: 'a', mobile: 'c' }[name] ?? 'f';
         if (state.pushDigestOverride !== undefined) {
           const d = state.pushDigestOverride === 'none' ? undefined : state.pushDigestOverride;
-          return json(200, { id, status: 'succeeded', result: { imageRef: `reg.example/ns/${name}:t-${id}`, digest: d } });
+          return json(200, { id, type: id.startsWith('00000000-') ? 'build' : 'push', createdAt: '', updatedAt: '', status: 'succeeded', result: { imageRef: `reg.example/ns/${name}:t-${id}`, digest: d } });
         }
-        return json(200, { id, status: 'succeeded', result: { imageRef: `reg.example/ns/${name}:t-${id}`, digest: `sha256:${hex.repeat(64)}` } });
+        return json(200, { id, type: id.startsWith('00000000-') ? 'build' : 'push', createdAt: '', updatedAt: '', status: 'succeeded', result: { imageRef: `reg.example/ns/${name}:t-${id}`, digest: `sha256:${hex.repeat(64)}` } });
       }
       json(404, { error: { message: 'not found' } });
     });
@@ -186,7 +186,7 @@ test('a mid-way build or push failure yields NO deployable manifest (exception, 
   stub.state.failBuildFor = 'admin';
   await assert.rejects(
     () => runMultiBuildPipeline({ ...opts, config: config(stub.url), selection: ['backend', 'admin'] }),
-    (e: Error) => /injected build failure for admin/.test(e.message),
+    (e: Error) => /Agent delivery result is unknown/.test(e.message),
   );
   assert.ok(!stub.state.requests.some((r) => r.path === '/api/push'), 'no push after a failed build');
 
@@ -195,7 +195,7 @@ test('a mid-way build or push failure yields NO deployable manifest (exception, 
   stub.state.failPushFor = 'admin';
   await assert.rejects(
     () => runMultiBuildPipeline({ ...opts, config: config(stub.url), selection: ['backend', 'admin'] }),
-    (e: Error) => /injected push failure for admin/.test(e.message),
+    (e: Error) => /Agent delivery result is unknown/.test(e.message),
   );
 });
 

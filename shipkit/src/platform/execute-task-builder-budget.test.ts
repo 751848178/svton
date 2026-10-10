@@ -23,7 +23,7 @@ class ApiError extends Error {}
 moduleMock(new URL('../shared/http.js', import.meta.url), { namedExports: {
   api: async (_url: string, _token: string, method: string, route: string) => {
     assert.equal(method, 'GET'); assert.equal(route, '/api/status');
-    return { auth: { capabilities } };
+    return { role: 'both', version: 'test', workRoot: '/test', docker: true, auth: { role: 'both', capabilities } };
   }, ApiError, apiUpload: unused, waitForJob: unused, fetchLogTail: unused,
 } });
 moduleMock(new URL('../providers/tencent-client.js', import.meta.url), { namedExports: {

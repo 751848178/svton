@@ -18,8 +18,8 @@ moduleMock(new URL('../shared/http.js', import.meta.url), { namedExports: { ApiE
   api: async (_url: string, _token: string, _method: string, route: string) => {
     routes.push(route);
     if (route.startsWith('/api/group-state')) return state;
-    if (route.startsWith('/api/group-history')) return { app: state.app, current: state.current, items: state.current ? [{ releaseId: 'historical-change', parentReleaseId: 'historical-parent', changedServices: ['api'], services: {}, createdAt: new Date().toISOString(), rollbackAvailable: true, targetSnapshotId: 'historical-parent' }] : [] };
-    if (route === '/api/status') return { auth: { capabilities: ['jobs-events-v1', 'jobs-log-cursor-v1', 'jobs-cooperative-cancel-v1', 'jobs-operation-v1', 'group-baseline-v1', ...(configCapability ? ['group-config-ref-v1'] : [])] } };
+    if (route.startsWith('/api/group-history')) return { schemaVersion: 2, app: state.app, current: state.current, items: state.current ? [{ releaseId: 'historical-change', parentReleaseId: 'historical-parent', changedServices: ['api'], services: {}, restoreServices: {}, event: 'deploy', createdAt: new Date().toISOString(), rollbackAvailable: true, targetSnapshotId: 'historical-parent' }] : [] };
+    if (route === '/api/status') return { role: 'runtime', version: 'test', workRoot: '/test', docker: true, auth: { role: 'runtime', capabilities: ['jobs-events-v1', 'jobs-log-cursor-v1', 'jobs-cooperative-cancel-v1', 'jobs-operation-v1', 'group-baseline-v1', ...(configCapability ? ['group-config-ref-v1'] : [])] } };
     throw new Error('Unexpected network boundary');
   },
 } });

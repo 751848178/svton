@@ -1,5 +1,5 @@
 import { exec } from '../shared/exec.js';
-import { api } from '../shared/http.js';
+import { AgentClient } from '../client/agent-client.js';
 import { publicGitRepoUrl } from '../shared/git-url.js';
 import { resolveTargetToken } from '../shared/credentials.js';
 import { fetchGroupState } from '../cli/release-plan.js';
@@ -12,32 +12,33 @@ async function git(cwd: string, args: string[]): Promise<string | null> {
   return r.code === 0 ? r.stdout.trim() : null;
 }
 
-async function check(t: { url: string; token: string; caFile?: string }, secrets: string[]): Promise<AgentCheck> {
+async function check(t: { url: string; token: string; caFile?: string }, secrets: string[], client: AgentClient): Promise<AgentCheck> {
   try {
-    const s = await api<AgentPublicStatus>(t.url, t.token, 'GET', '/api/status', undefined, 8_000, t);
+    const s = await client.call(t, 'status', {}, 8_000);
     return { ok: Boolean(s.docker && s.auth), version: s.version, role: s.auth?.role,
       docker: s.docker, capabilities: s.auth?.capabilities ?? [] };
   } catch (e) { return { ok: false, error: redactText((e as Error).message, secrets) }; }
 }
 
 export async function inspectProject(input: ProjectInput, options: PrivatePlanOptions = {}): Promise<LiveProject> {
+  const client = new AgentClient(options);
   const c = await loadProject(input, input.repository ? 'git' : 'directory', options);
   const secrets = privateValues(c);
   const [branch, commit, dirty, repo, runtimeCheck] = await Promise.all([
     c.sourceSnapshot ? Promise.resolve(c.sourceSnapshot.requestedRef.kind === 'branch' ? c.sourceSnapshot.requestedRef.value : null) : git(c.rootPath, ['branch', '--show-current']),
     c.sourceSnapshot ? Promise.resolve(c.sourceSnapshot.commit) : git(c.rootPath, ['rev-parse', 'HEAD']),
     c.sourceSnapshot ? Promise.resolve('') : git(c.rootPath, ['status', '--porcelain', '--untracked-files=normal']),
-    c.sourceSnapshot ? Promise.resolve(c.sourceSnapshot.repoUrl) : git(c.rootPath, ['remote', 'get-url', 'origin']), check(c.runtime, secrets),
+    c.sourceSnapshot ? Promise.resolve(c.sourceSnapshot.repoUrl) : git(c.rootPath, ['remote', 'get-url', 'origin']), check(c.runtime, secrets, client),
   ]);
   let current: Awaited<ReturnType<typeof fetchGroupState>> = { schemaVersion: 2, app: c.spec.name, current: null, services: {} };
   if (runtimeCheck.ok) {
-    try { current = await fetchGroupState(c.config.runtime.targets[c.targetKey]!, `runtime.targets.${c.targetKey}`, c.spec.name, c.identity, c.targetKey); }
+    try { current = await fetchGroupState(c.config.runtime.targets[c.targetKey]!, `runtime.targets.${c.targetKey}`, c.spec.name, c.identity, c.targetKey, client.ports); }
     catch (e) { runtimeCheck.ok = false; runtimeCheck.error = redactText((e as Error).message, secrets); }
   }
   const builder: LiveProject['builder'] = { mode: c.config.builder.mode };
   if (c.config.builder.static) {
     const target = await resolveTargetToken(c.config.builder.static, 'builder.static');
-    builder.url = publicUrl(target.url); builder.check = await check(target, [...secrets, target.token]);
+    builder.url = publicUrl(target.url); builder.check = await check(target, [...secrets, target.token], client);
   } else if (c.config.builder.dynamic) {
     const d = c.config.builder.dynamic;
     builder.spec = { provider: d.provider, keepMinutes: d.keepMinutes ?? 0,

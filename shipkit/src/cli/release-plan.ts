@@ -2,7 +2,7 @@
 // and project the selection into a plan. --plan never creates builders, pulls
 // images or mutates state; secrets (env file CONTENT) never appear in a plan.
 
-import { api } from '../shared/http.js';
+import { AgentClient, type AgentPorts } from '../client/agent-client.js';
 import type { ProjectSpec, ServiceSpec } from '../shared/spec-v2.js';
 import type { GroupStateView } from '../shared/group-protocol.js';
 import { resolveTargetToken } from '../shared/credentials.js';
@@ -21,10 +21,9 @@ export function sameServiceSpec(a: ServiceSpec, b: ServiceSpec): boolean {
   return JSON.stringify(norm(a)) === JSON.stringify(norm(b));
 }
 
-export async function fetchGroupState(target: TargetConfig, at: string, app: string, project: string, env: string): Promise<GroupStateView> {
+export async function fetchGroupState(target: TargetConfig, at: string, app: string, project: string, env: string, ports: AgentPorts = {}): Promise<GroupStateView> {
   const rt = await resolveTargetToken(target, at);
-  const query = new URLSearchParams({ app, project, env });
-  return api<GroupStateView>(rt.url, rt.token, 'GET', `/api/group-state?${query}`, undefined, 15_000, rt.caFile ? { caFile: rt.caFile } : {});
+  return new AgentClient(ports).call(rt, 'groupState', { app, project, env }, 15_000);
 }
 
 export interface ReleasePlan {

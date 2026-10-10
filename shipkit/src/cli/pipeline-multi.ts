@@ -6,7 +6,10 @@
 
 import path from 'node:path';
 import type { Logger } from '../shared/log.js';
-import { api } from '../shared/http.js';
+import { AgentClient, type AgentPorts } from '../client/agent-client.js';
+import type { SourceArtifact } from '../client/operation-contracts.js';
+import { prepareFrozenArtifact } from './pipeline-source.js';
+import { sendBuilderOperation } from './pipeline-builder-send.js';
 import { JOB_OPERATION_CAPABILITY, JOB_EVENTS_CAPABILITY, JOB_LOG_CURSOR_CAPABILITY, JOB_CANCELLATION_CAPABILITY } from '../shared/job-protocol.js';
 import { publicGitRepoUrl } from '../shared/git-url.js';
 import type { BuildResult, PushResult, ShipConfig, BuildSource } from '../shared/types.js';
@@ -20,52 +23,20 @@ import { saveLastBuild } from './local-state.js';
 import { resolveProjectId } from './project-id.js';
 import { waitAndReport } from './job-report.js';
 import { assertBuilderGroupCapability } from './deployment-protocol.js';
-import { withBuilderLease, type BuilderReleaseOutcome } from './builder-lease.js';
+import { withBuilderLease } from './builder-lease.js';
 import { resolveSelection } from './service-selection.js';
 import { assertUniqueImageRepositories, serviceImageRepository } from '../shared/service-image-repository.js';
 
-async function requireManagedBuilder(handle: BuilderHandle): Promise<void> {
-  const status = await api<{ auth?: { capabilities?: string[] } }>(handle.url, handle.token, 'GET', '/api/status', undefined, 15_000, handle);
+async function requireManagedBuilder(handle: BuilderHandle, ports: AgentPorts): Promise<void> {
+  const status = await new AgentClient(ports).call(handle, 'status', {}, 15_000);
   const capabilities = status?.auth?.capabilities;
   const required = ['build', 'push', JOB_OPERATION_CAPABILITY, JOB_EVENTS_CAPABILITY, JOB_LOG_CURSOR_CAPABILITY, JOB_CANCELLATION_CAPABILITY];
   const missing = required.filter((capability) => !Array.isArray(capabilities) || !capabilities.includes(capability));
   if (missing.length) throw new CliError(`构建机缺少平台安全协议 ${missing.join(', ')} — 请升级构建机镜像/安装包并使用 builder 凭据；本次未上传源码、未构建、未推送`);
 }
 
-/** per-service provenance: git keeps repo/ref/sha; from-dir keeps a content
- *  digest of the exact uploaded tree — no fabricated git identity (R10) */
-export interface GroupBuildProvenance {
-  type: 'git' | 'tarball';
-  id?: string;
-  repo?: string;
-  ref?: string;
-  sha?: string;
-  contentDigest?: string;
-}
-
-export interface GroupBuildService {
-  imageRef: string;
-  tag: string;
-  digest?: string;
-  sha?: string;
-  /** the EFFECTIVE platform this slice built for (service override wins) */
-  platform: string;
-  /** the arch the builder actually reported, when known */
-  arch?: string;
-  /** true only when arch was confirmed === platform (never asserted blindly) */
-  archVerified: boolean;
-  source: GroupBuildProvenance;
-}
-
-/** the deployable build manifest: per-service digest-pinned refs and their OWN
- *  provenance (source type/sha) — inherited services are added by the runtime */
-export interface GroupBuildManifest {
-  project: string;
-  spec: ProjectSpec;
-  services: Record<string, GroupBuildService>;
-  builderUrl: string;
-  builderRelease: BuilderReleaseOutcome;
-}
+export type { GroupBuildProvenance, GroupBuildService, GroupBuildManifest } from './pipeline-multi-contracts.js';
+import type { GroupBuildService, GroupBuildManifest } from './pipeline-multi-contracts.js';
 
 export async function runMultiBuildPipeline(o: {
   config: ShipConfig;
@@ -83,8 +54,8 @@ export async function runMultiBuildPipeline(o: {
   expectedSourceDigest?: string;
   expectedGitSha?: string;
   managedCancellation?: boolean;
-}): Promise<GroupBuildManifest> {
-  const log = o.logger;
+} & AgentPorts): Promise<GroupBuildManifest> {
+  const log = o.logger, client = new AgentClient(o);
   const platform = o.platform ?? 'linux/amd64';
   if (o.selection.length === 0) throw new CliError('selection is empty — nothing to build');
   assertUniqueImageRepositories(o.spec.services);
@@ -105,14 +76,14 @@ export async function runMultiBuildPipeline(o: {
   }
   if (frozen) log.info('source frozen', { digest: frozen.contentDigest, files: frozen.files, bytes: frozen.bytes });
   const taskBudgetMs = o.timeoutMs * o.selection.length * 2 + 15 * 60_000;
+  let artifact: SourceArtifact | undefined;
 
   const run = async (handle: BuilderHandle): Promise<GroupBuildManifest> => {
     // an old builder cannot parse target/platform — refuse before ANY build (and before pushing anything)
-    await assertBuilderGroupCapability(handle);
-    if (o.managedCancellation) await requireManagedBuilder(handle);
-    const httpOpts = handle.caFile ? { caFile: handle.caFile } : {};
+    await assertBuilderGroupCapability(handle, client.ports);
+    if (o.managedCancellation) await requireManagedBuilder(handle, client.ports);
     const source = frozen
-      ? await uploadFrozenSource(handle, frozen, log)
+      ? await uploadFrozenSource(handle, frozen, log, client.ports, artifact)
       : await resolveGitSource(o.cwd, o.config, log);
     if (o.managedCancellation && source.type === 'git' && source.token && !/^https:\/\//.test(handle.url)
       && !/^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(?::|\/|$)/.test(handle.url)) throw new CliError('Private Git credentials require HTTPS or a controlled loopback Agent tunnel');
@@ -126,8 +97,8 @@ export async function runMultiBuildPipeline(o: {
       const slice = buildSliceFor(name, svcSpec, platform);
       log.info(`building service ${name}`, { imageRepository: slice.name, target: slice.target, platform: slice.platform });
       const operationId = await log.operationId?.('build', name, handle);
-      const started = await api<{ jobId: string }>(handle.url, handle.token, 'POST', '/api/build', { source, spec: slice, tag: o.tag, ...(operationId ? { operationId } : {}) }, 20_000, httpOpts);
-      builds[name] = (await waitAndReport(handle, started.jobId, `build:${name}`, log, o.timeoutMs)).result as BuildResult;
+      const started = await sendBuilderOperation(client, handle, 'build', { source, spec: slice, tag: o.tag, ...(operationId ? { operationId } : {}) });
+      builds[name] = (await waitAndReport(handle, started.jobId, `build:${name}`, log, o.timeoutMs, client.ports)).result as BuildResult;
       if (o.expectedGitSha && builds[name]?.sha?.toLowerCase() !== o.expectedGitSha.toLowerCase()) {
         throw new CliError(`build:${name} did not return the planned Git SHA; refusing every push and deploy`);
       }
@@ -147,11 +118,11 @@ export async function runMultiBuildPipeline(o: {
         throw new CliError(`build:${name} produced ${build.arch} but the effective platform is ${effectivePlatform} — refusing to continue`);
       }
       const operationId = await log.operationId?.('push', name, handle);
-      const pushed = await api<{ jobId: string }>(handle.url, handle.token, 'POST', '/api/push', {
+      const pushed = await sendBuilderOperation(client, handle, 'push', {
         name: serviceImageRepository(name, svcSpec), tag: build.tag, registry: registry.url, namespace: registry.namespace,
         ...(operationId ? { operationId } : {}),
-      }, 20_000, httpOpts);
-      const pushJob = await waitAndReport(handle, pushed.jobId, `push:${name}`, log, o.timeoutMs);
+      });
+      const pushJob = await waitAndReport(handle, pushed.jobId, `push:${name}`, log, o.timeoutMs, client.ports);
       const push = pushJob.result as PushResult;
       // R07: a deployable manifest requires a verified digest-pinned ref — a
       // push without a valid digest stays a mutable tag and is refused here
@@ -176,6 +147,7 @@ export async function runMultiBuildPipeline(o: {
   };
 
   try {
+    if (frozen) artifact = await prepareFrozenArtifact(frozen, client.ports);
     const { value, release } = await withBuilderLease({ config: o.config, keepBuilder: o.keepBuilder, taskBudgetMs, log, run, managedCancellation: o.managedCancellation });
     return { ...value, builderRelease: release };
   } finally {

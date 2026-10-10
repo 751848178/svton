@@ -49,12 +49,14 @@ export async function withBuilderLease<T>(o: {
     })
     : null;
   let value: T;
+  let leaseRef: string | undefined;
   try {
     const run = async (handle: BuilderHandle) => {
       const status = o.config.builder.mode === 'dynamic' ? await provider.status() : null;
+      if (status) leaseRef = String(status.detail?.instanceId ?? status.url ?? handle.url);
       await o.log.stage?.('provision', 'succeeded', { mode: o.config.builder.mode,
         ...(o.config.builder.mode === 'dynamic' ? { provider: provider.kind,
-          leaseRef: String(status?.detail?.instanceId ?? status?.url ?? handle.url) } : {}) });
+          leaseRef } : {}) });
       await o.log.checkpoint?.();
       return o.run(handle);
     };
@@ -62,10 +64,11 @@ export async function withBuilderLease<T>(o: {
       ? await provider.runExclusive(providerLog, o.taskBudgetMs, run)
       : await run(await provider.ensure(providerLog, o.taskBudgetMs));
   } catch (e) {
-    const error = e as Error & { cancelled?: boolean; archiveIncomplete?: boolean };
-    if (o.managedCancellation && error.archiveIncomplete && o.config.builder.mode === 'dynamic') {
+    const error = e as Error & { cancelled?: boolean; archiveIncomplete?: boolean; builderDeliveryUnknown?: boolean };
+    if ((error.builderDeliveryUnknown || o.managedCancellation && error.archiveIncomplete) && o.config.builder.mode === 'dynamic') {
       guard?.dispose();
-      await o.log.stage?.('cleanup', 'failed', { builderRelease: 'pending', reason: 'archive-incomplete' });
+      await o.log.stage?.('cleanup', 'failed', { builderRelease: 'pending', leaseRef,
+        reason: error.builderDeliveryUnknown ? 'delivery-unknown' : 'archive-incomplete' });
       throw e;
     }
     // guard stays armed through the final release so a signal in that window
