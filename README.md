@@ -89,3 +89,7 @@ svton/
 ## 许可证
 
 MIT © [SVTON Team](https://github.com/svton)
+
+## Devpilot / Shipkit repository split
+
+The deployment platform moved to the sibling `../devpilot` repository (`apps/backend`, `apps/web`, `packages/shipkit`). Deprecated Devpilot source is in its `archive/devpilot-legacy` directory. This workspace now builds public Svton packages/templates and the separate AI Agent product. Existing ignored local Shipkit working copies and data remain at their original paths until local service switchover; they are not active source/workspace packages. See [split record](docs/todos/2026-10-11-devpilot-repository-split.md).

@@ -59,3 +59,10 @@ apps/agent-web/public/skills/*/dist/
 
 # Misc
 *.tsbuildinfo
+
+# Migrated products: retained only as local service working copies/runtime data
+/shipkit/
+/apps/shipkit-api/
+/apps/shipkit-web/
+/apps/devpilot-api/
+/apps/devpilot-web/

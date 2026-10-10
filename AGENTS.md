@@ -30,7 +30,6 @@ On first run in Codex, approve the repo hook via `/hooks`; the project is alread
 - Keep generic workflow skills at user level: planning, verification, codegraph navigation, and noisy-tool isolation.
 - Treat `project-skills/` as inactive source for svton-specific project skills; do not sync it to user-level skill directories by default.
 - Keep project skills focused on svton-specific behavior only. Do not duplicate generic workflow skills into project install layers.
-- Before changing Devpilot project-detail, release, project-configuration, domain/entry, environment-version, repository-analysis, or deployment-workbench UI, read and apply `project-skills/devpilot-project-workbench-design/SKILL.md` and `project-skills/devpilot-product-design-lessons/SKILL.md`.
 
 ## Noisy Commands
 
@@ -46,3 +45,5 @@ Token audits of long-running Devpilot threads showed that a single multi-day ses
 - Cap a single thread at roughly one compaction. If a second compaction is approaching, finish the current sub-task, commit, and start a fresh thread for the next module.
 - Do not re-read the same progress/planning markdown (roadmap, todos, requirements-and-progress, onboarding) every turn. Read it once, keep a one-line checklist in context, and update a single line on milestone completion.
 - Do not re-read the same source slice via `sed -n`/`nl -ba`/`cat` repeatedly. Read once or build a graph/snapshot via CodeGraph, then reference it.
+
+Devpilot/Shipkit moved to ../devpilot. Product-specific design skill source is preserved under its archive/devpilot-legacy/project-skills; this repository retains only Svton-specific skills.
