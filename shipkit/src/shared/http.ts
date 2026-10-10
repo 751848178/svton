@@ -5,10 +5,15 @@
 import type { Job } from './types.js';
 import { isTerminalJob } from './job-protocol.js';
 import { requestBuffered } from './http-transport.js';
+import { TransportError, type HttpDelivery, type HttpFailureReason } from './http-lifecycle.js';
 
 export interface HttpCallOptions {
   /** PEM CA file pinned when the target entry was paired (M2-10) */
   caFile?: string;
+  deadline?: number;
+  signal?: AbortSignal;
+  maxResponseBytes?: number;
+  responseType?: 'text';
 }
 
 export class ApiError extends Error {
@@ -17,6 +22,8 @@ export class ApiError extends Error {
     readonly code: string,
     message: string,
     readonly body?: unknown,
+    readonly delivery?: HttpDelivery,
+    readonly reason?: HttpFailureReason,
   ) {
     super(message);
   }
@@ -45,6 +52,9 @@ export async function api<T>(
       method,
       timeoutMs,
       caFile: opts.caFile,
+      deadline: opts.deadline,
+      signal: opts.signal,
+      maxResponseBytes: opts.maxResponseBytes,
       headers: {
         ...(body !== undefined ? { 'content-type': 'application/json' } : {}),
         ...(token ? { authorization: `Bearer ${token}` } : {}),
@@ -52,7 +62,7 @@ export async function api<T>(
       body: body !== undefined ? JSON.stringify(body) : undefined,
     });
     const text = res.body.toString('utf8');
-    const data = text ? safeJson(text) : null;
+    const data = opts.responseType === 'text' ? text : text ? safeJson(text) : null;
     if (res.status < 200 || res.status >= 300) {
       const err = data && typeof data === 'object' && 'error' in data
         ? (data as { error?: { code?: string; message?: string } }).error
@@ -62,7 +72,8 @@ export async function api<T>(
     return data as T;
   } catch (e) {
     if (e instanceof ApiError) throw e;
-    throw new ApiError(0, 'network_error', `${method} ${apiPath}: ${(e as Error).message}`);
+    throw new ApiError(0, 'network_error', `${method} ${apiPath}: ${(e as Error).message}`, undefined,
+      e instanceof TransportError ? e.delivery : undefined, e instanceof TransportError ? e.reason : undefined);
   }
 }
 
@@ -78,6 +89,9 @@ export async function apiUpload(
       method: 'POST',
       timeoutMs,
       caFile: opts.caFile,
+      deadline: opts.deadline,
+      signal: opts.signal,
+      maxResponseBytes: opts.maxResponseBytes,
       headers: { authorization: `Bearer ${token}`, 'content-type': 'application/gzip' },
       body: bytes,
     });
@@ -89,7 +103,8 @@ export async function apiUpload(
     return data as { id: string };
   } catch (e) {
     if (e instanceof ApiError) throw e;
-    throw new ApiError(0, 'network_error', `source upload: ${(e as Error).message}`);
+    throw new ApiError(0, 'network_error', `source upload: ${(e as Error).message}`, undefined,
+      e instanceof TransportError ? e.delivery : undefined, e instanceof TransportError ? e.reason : undefined);
   }
 }
 
@@ -129,6 +144,9 @@ export async function fetchLogTail(baseUrl: string, token: string, jobId: string
     const res = await requestBuffered(`${base(baseUrl)}/api/jobs/${jobId}/log?tail=${tail}`, {
       timeoutMs: 8000,
       caFile: opts.caFile,
+      deadline: opts.deadline,
+      signal: opts.signal,
+      maxResponseBytes: opts.maxResponseBytes,
       headers: { authorization: `Bearer ${token}` },
     });
     // log fetching must never block the original error report (F36)
