@@ -7,6 +7,12 @@ import { fileURLToPath } from "node:url";
 const SKILL_FILE = "SKILL.md";
 const FRONTMATTER_NAME = /^name:\s*["']?([^"'\n]+)["']?\s*$/m;
 const MARKDOWN_LINK = /\[[^\]]*]\(([^)]+)\)/g;
+const OPTIONAL_STRUCTURE_READERS = new Set([
+  "engineering-craft-principles",
+  "universal-craft-principles",
+]);
+const OPTIONAL_STRUCTURE_REFERENCE =
+  /^可选参考（不作为执行前置）：`code-structure-standards`。目录规则由该规范维护；仅在同环境可用时读取，本 skill 可独立使用。$/m;
 
 async function exists(filePath) {
   try {
@@ -111,7 +117,14 @@ export async function validateSkillIndependence(skillsRoot) {
   for (const current of packages) {
     const markdownFiles = await listMarkdownFiles(current.packageDir);
     for (const filePath of markdownFiles) {
-      const content = await readFile(filePath, "utf8");
+      let content = await readFile(filePath, "utf8");
+      // 只豁免两个编码入口的显式可选引用，其余位置仍检查硬依赖。
+      if (
+        filePath === path.join(current.packageDir, SKILL_FILE) &&
+        OPTIONAL_STRUCTURE_READERS.has(current.name)
+      ) {
+        content = content.replace(OPTIONAL_STRUCTURE_REFERENCE, "");
+      }
       for (const other of packages) {
         if (other.name !== current.name && content.includes(other.name)) {
           issues.push({

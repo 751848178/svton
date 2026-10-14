@@ -1,34 +1,36 @@
 ---
 name: universal-craft-principles
-description: "Use for framework-agnostic structural refactors of modules, services, handlers, jobs, and controllers. Separate orchestration from execution, centralize fallback/retry policy, replace branching with peer implementations, and remove redundant persisted state."
+description: "跨语言与框架的模块、服务、handler、job 和 controller 结构重构：分离编排与执行，集中降级和重试策略，以对等实现替代大分支，移除冗余持久化状态。"
 ---
 
-# Universal Craft Principles
+# 通用结构重构原则
 
-Refactor general-purpose code around stable contracts, narrow module ownership, dispatcher shells, service-owned policy, and derived facts. This guidance is independently usable across languages and frameworks.
+围绕稳定契约、明确模块归属、轻量分发入口、服务层策略和派生事实进行重构。本 skill 可跨语言和框架独立使用。
 
-## Workflow
+可选参考（不作为执行前置）：`code-structure-standards`。目录规则由该规范维护；仅在同环境可用时读取，本 skill 可独立使用。
 
-1. Define the smallest stable input, output, and caller-visible contract.
-2. Separate orchestration, execution, persistence, and failure policy.
-3. Move peer type/provider/task branches into focused handlers or services behind a dispatcher.
-4. Centralize retry, fallback, source selection, and error normalization behind the service contract.
-5. Replace redundantly persisted or synchronized values with derived queries or one result assembler.
-6. Check the extension path: adding one peer implementation should mainly add one peer unit, not edit the whole call chain.
-7. Verify behavior and dependency direction.
+## 工作流程
 
-## Rules
+1. 定义最小而稳定的输入、输出及调用方可见契约。
+2. 分离编排、执行、持久化和失败策略。
+3. 将类型、provider 或任务的对等分支移到聚焦的 handler/service，由分发入口调用。
+4. 在服务契约后集中重试、降级、数据源选择和错误归一化。
+5. 用派生查询或单一结果组装器替代冗余持久化与同步值。
+6. 检查扩展路径：新增一个对等实现主要应新增一个单元，而非修改整条调用链。
+7. 验证行为与依赖方向。
 
-- Give each module one responsibility intent.
-- Keep orchestration thin and execution details behind focused units.
-- Prefer registries or peer implementations over large parameter-driven branches.
-- Keep fallback policy behind one stable interface.
-- Separate step definitions from multi-step scheduling.
-- Handle local nullability at the use site.
-- Maintain one source of truth for each business fact.
+## 原则
 
-## Load References Only When Needed
+- 每个模块只有一个职责意图。
+- 编排保持轻量，执行细节归聚焦的单元。
+- 优先使用注册表或对等实现，避免参数驱动的大分支。
+- 降级策略位于稳定接口之后。
+- 分离步骤定义和多步骤调度。
+- 局部空值问题在使用点处理。
+- 每项业务事实只有一个事实来源。
 
-- Read [Principles](references/principles.md) when locating a responsibility or state-ownership problem.
-- Read [Playbook](references/playbook.md) for a matching service/module scenario.
-- Read [Code Examples](references/examples.md) only when implementing a concrete before/after pattern.
+## 按需读取
+
+- 职责或状态归属有歧义时，阅读 [原则](references/principles.md)。
+- 寻找对应重构场景时，阅读 [操作指南](references/playbook.md)。
+- 实施具体拆分模式时，阅读 [代码示例](references/examples.md)。

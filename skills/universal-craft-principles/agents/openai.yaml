@@ -1,4 +1,4 @@
 interface:
-  display_name: "Universal Craft Principles"
-  short_description: "Module and service refactor guidance across stacks"
-  default_prompt: "Use $universal-craft-principles or /universal-craft-principles to redesign this code around clearer contracts, narrower module responsibilities, type-driven dispatch, and service-owned fallback behavior."
+  display_name: "通用结构重构原则"
+  short_description: "跨语言的模块与服务重构，明确契约、执行职责和降级策略归属"
+  default_prompt: "使用 $universal-craft-principles 或 /universal-craft-principles，围绕稳定契约、明确模块职责、类型分发和服务层降级策略重构此代码。"

@@ -1,33 +1,35 @@
 ---
 name: engineering-craft-principles
-description: "Use for structural React/TypeScript UI refactors: split overloaded pages/components, clarify variant boundaries, remove duplicated derived state, narrow props, and move async fallback behavior into hooks or models. Skip visual-only tweaks and already-small linear components."
+description: "React/TypeScript UI 的结构重构：拆分职责过重的页面与组件，明确变体边界，移除重复派生状态，收窄 props，将异步降级行为移入 hook 或 model；不用于纯视觉微调或已足够简单的组件。"
 ---
 
-# Engineering Craft Principles
+# 前端结构重构原则
 
-Refactor React/TSX surfaces around presentation boundaries, stable contracts, derived state, and model-owned async behavior. This frontend guidance is independently usable.
+围绕展示边界、稳定契约、派生状态和 model 管理的异步行为重构 React/TSX。本前端 skill 可独立使用。
 
-## Workflow
+可选参考（不作为执行前置）：`code-structure-standards`。目录规则由该规范维护；仅在同环境可用时读取，本 skill 可独立使用。
 
-1. Map view units, state sources, effects, variants, and async policy.
-2. Choose one primary split axis: presentation meaning, data shape, layout intent, or interaction responsibility.
-3. Stabilize narrow props and result types before moving implementation.
-4. Extract peer variants, field descriptors, hooks, or models according to that axis.
-5. Replace copied prop/query/store values with derived values; memoize only when computation or identity warrants it.
-6. Move retries, fallback source selection, optimistic updates, and multi-step request policy out of presentation.
-7. Verify behavior and confirm the resulting component graph is narrower.
+## 工作流程
 
-## Rules
+1. 梳理视图单元、状态来源、effect、变体和异步策略。
+2. 选择主要拆分轴：展示语义、数据形态、布局意图或交互职责。
+3. 移动实现前稳定最小 props 和结果类型。
+4. 按该拆分轴提取对等变体、字段描述、hook 或 model。
+5. 用派生值替代复制的 props/query/store 状态；仅在计算开销或身份稳定性确有需要时 memoize。
+6. 将重试、降级源选择、乐观更新和多步骤请求策略移出展示层。
+7. 验证行为并确认组件依赖图更聚焦。
 
-- Split by UI semantics, not line-count chunks.
-- Prefer peer components or explicit composition over boolean mode accumulation.
-- Let containers assemble order; keep detailed rendering and async policy in their focused owners.
-- Keep business state and fallback strategy out of view components.
-- Pass the smallest stable contract to children.
-- Handle local nullability at its use site instead of widening every ancestor contract.
+## 原则
 
-## Load References Only When Needed
+- 按 UI 语义拆分，不能按行数机械切块。
+- 优先使用对等组件或明确组合，避免堆积布尔模式。
+- 容器组装顺序，聚焦单元负责具体渲染与异步策略。
+- 业务状态与降级策略不进入视图组件。
+- 向子组件传递最小稳定契约。
+- 局部空值问题在使用点处理，不扩宽所有祖先的契约。
 
-- Read [Principles](references/principles.md) when selecting a split axis or identifying an anti-pattern.
-- Read [Playbook](references/playbook.md) for a matching refactor scenario.
-- Read [Code Examples](references/examples.md) only when implementing a concrete before/after pattern.
+## 按需读取
+
+- 职责或状态归属有歧义时，阅读 [原则](references/principles.md)。
+- 寻找对应重构场景时，阅读 [操作指南](references/playbook.md)。
+- 实施具体拆分模式时，阅读 [代码示例](references/examples.md)。

@@ -59,3 +59,59 @@ test("rejects a named dependency on another package", async (t) => {
     },
   ]);
 });
+
+const optionalStructureReference =
+  "可选参考（不作为执行前置）：`code-structure-standards`。目录规则由该规范维护；仅在同环境可用时读取，本 skill 可独立使用。";
+
+test("accepts optional structure routing in the two craft entrypoints", async (t) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "skill-optional-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  for (const name of [
+    "engineering-craft-principles",
+    "universal-craft-principles",
+  ]) {
+    await createSkill(root, name, optionalStructureReference);
+  }
+  // 不安装可选主责 skill 时，两个入口仍能独立通过。
+  assert.equal((await validateSkillIndependence(root)).status, "passed");
+  await createSkill(root, "code-structure-standards", "结构规范。");
+  assert.equal((await validateSkillIndependence(root)).status, "passed");
+});
+
+test("optional routing does not exempt hard dependencies or other files", async (t) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "skill-optional-hard-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await createSkill(root, "code-structure-standards", "结构规范。");
+  await createSkill(
+    root,
+    "engineering-craft-principles",
+    `${optionalStructureReference}\nRequires code-structure-standards.`,
+    optionalStructureReference,
+  );
+  await createSkill(root, "alpha", optionalStructureReference);
+  const result = await validateSkillIndependence(root);
+  assert.equal(result.status, "failed");
+  assert.deepEqual(
+    result.issues.map(({ file }) => file).sort(),
+    [
+      "alpha/SKILL.md",
+      "engineering-craft-principles/SKILL.md",
+      "engineering-craft-principles/references/details.md",
+    ],
+  );
+});
+
+test("still rejects missing and external local references", async (t) => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "skill-links-"));
+  t.after(() => rm(root, { recursive: true, force: true }));
+  await createSkill(
+    root,
+    "alpha",
+    "[Missing](references/absent.md) [External](../beta/SKILL.md)",
+  );
+  await createSkill(root, "beta", "Independent.");
+  const result = await validateSkillIndependence(root);
+  assert.equal(result.status, "failed");
+  assert.ok(result.issues.some(({ type }) => type === "missing_local_link"));
+  assert.ok(result.issues.some(({ type }) => type === "external_local_link"));
+});

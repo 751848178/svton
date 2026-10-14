@@ -1,43 +1,49 @@
 ---
 name: code-structure-standards
-description: "Mandatory structural standard for non-trivial code implementation, fixes, and refactors. Enforce a 200-line source-file ceiling, one responsibility per file, explicit layer ownership, no duplicated logic, and acyclic dependencies. Skip pure docs, formatting, import ordering, and throwaway spikes."
+description: "非简单代码实现、修复和重构的结构规范。统一领域目录与职责文件命名，维护 200 行上限、单一职责、明确层归属、去重和无循环依赖；不适用于纯文档、格式化、导入排序或一次性试验。"
 ---
 
-# Code Structure Standards
+# 代码结构规范
 
-Apply these rules while writing code, not as deferred cleanup. The standard is independently usable and does not require a separate design or refactoring skill.
+编码时落实本规范。目录组织与文件命名由本 skill 统一维护；可独立使用，无须其他设计或重构 skill。
 
-## Non-Negotiable Rules
+## 必须遵守
 
-1. Keep each maintained source file at or below 200 lines, including comments and blank lines. Exempt generated code, build output, and tests.
-2. Give each file one responsibility that can be stated in one sentence.
-3. Give each function one primary action.
-4. Keep layer ownership explicit: controllers handle transport, services business rules and orchestration, repositories data access, DTOs input, views/VOs output, types contracts, utils stateless pure helpers, hooks state/request logic, and components presentation.
-5. Keep dependencies directional and acyclic. A higher layer may call a lower layer; the lower layer must not reach back upward.
-6. Extract the second substantially duplicated implementation into the narrowest shared owner.
-7. Do not create vague `helper`, `common`, `misc`, or `manager` dumping grounds.
-8. Do not hide business policy in utils or let controllers/components access storage directly.
-9. Preserve existing behavior during structural refactors unless the request explicitly changes it.
+1. 维护的源码文件不超过 200 行，包含注释和空行；生成代码、构建产物和测试除外。
+2. 每个文件只有一个能用一句话说明的职责；每个函数只有一个主要动作。
+3. 明确层归属：controller 处理传输，service 处理业务规则与编排，repository 处理数据访问，DTO 定义输入，view/VO 定义输出，types 定义契约，utils 放无状态纯工具，hook 管理状态与请求，component 负责展示。
+4. 依赖保持单向且无循环：上层调用下层，下层不能反向调用上层。
+5. 出现第二份实质重复逻辑时，提取到最小共同归属处。
+6. 禁止用含糊的 `helper`、`common`、`misc`、`manager` 堆放无关逻辑；业务策略不能藏在 utils，controller/component 不能直接访问存储。
+7. 结构重构保持既有行为，除非用户明确要求改变。
 
-## Workflow
+## 目录表达领域，文件表达职责
 
-1. State the target file's responsibility, layer, and dependency direction before implementation.
-2. Stabilize contracts and types before moving or filling implementation.
-3. Place logic in the owner matching its responsibility; use the project's equivalent naming when its architecture differs.
-4. Extract repeated logic and remove dependency cycles as they appear.
-5. Check every touched source file's line count and responsibility.
-6. If an existing file already violates the standard, do not worsen it. Split the touched responsibility now when practical; otherwise document the pre-existing debt and keep the patch neutral.
-7. Run risk-matched tests and confirm the requested behavior.
+- 内部文件优先从「域-功能/作用.ts」改为「域/功能/作用.ts」，按真实领域或稳定子域归组。例如 `client/agent-transport.ts` → `client/agent/transport.ts`，`providers/tencent-lifecycle.ts` → `providers/tencent/lifecycle.ts`。
+- 已有领域目录中的文件避免再重复域前缀，例如内部 `order/order.rules.ts` → `order/rules.ts`。保留职责后缀和项目架构中有意义的命名。
+- 层级以语义和可读性为准，不设置机械的最大层数；不能只为去掉连字符创建没有领域意义的单文件目录。稳定子域即使当前只有一个文件也可成目录，但须说明其语义。
+- 功能本身的复合名称仍可用 kebab-case，例如 `client/agent/retry-policy.ts`；不能将所有连字符机械替换成目录。
+- 保留框架约定文件名、外部约定入口/产物/协议路径、第三方和生成文件。文件名带有域前缀或连字符本身不是违规证据。
+- 确有外部调用依赖稳定路径时可保留薄入口，记录真实消费者和依据；入口只做必要转接。不能用 barrel 或兼容文件隐藏迁移遗漏，也不能引入循环依赖。
 
-## Acceptance
+## 工作流程
 
-- Every touched source file is within the limit or has an explicitly documented pre-existing exception that the patch does not worsen.
-- File and function responsibilities are narrow and named accurately.
-- Dependencies remain directional, with no new cycle or layer bypass.
-- Shared logic has one owner and public exports expose only necessary contracts.
-- Tests cover changed behavior and structural moves preserve behavior.
+1. 实现前明确目标文件的职责、层归属、领域和依赖方向。
+2. 先稳定契约和类型；需要移动时，先按领域和真实调用图分类，建立 old→new 映射。阅读 [目录迁移](references/directory-migration.md) 后再执行跨文件迁移。
+3. 逻辑放到职责对应的归属处；架构不同时使用项目等价命名。
+4. 及时提取重复逻辑并消除循环依赖，检查改动源码的行数和职责。
+5. 既有超标文件不能继续恶化：可行时拆出本次触及的职责，否则记录原有债务并保持补丁中性。
+6. 运行与风险匹配的检查，确认用户要求的行为和结构移动后的路径可用。
 
-## Load References Only When Needed
+## 验收
 
-- Read [File Responsibilities](references/file-responsibilities.md) when layer placement or suffix ownership is ambiguous.
-- Read [Examples](references/examples.md) when choosing a concrete extraction pattern.
+- 改动源码符合行数上限，或明确记录未被本次恶化的既有例外。
+- 目录归属与真实语义一致，文件和函数职责单一；例外有约定或外部消费者证据。
+- 依赖单向，无新增循环或越层；共享逻辑只有一个归属，公共导出只暴露必要契约。
+- old→new 映射及所有路径消费者同步完成；结构重组没有改变外部语义，风险匹配的行为验证通过。
+
+## 按需读取
+
+- 层归属或职责后缀有歧义时，阅读 [文件职责](references/file-responsibilities.md)。
+- 选择具体拆分和命名方式时，阅读 [示例](references/examples.md)。
+- 移动已有文件时，阅读 [目录迁移](references/directory-migration.md)。

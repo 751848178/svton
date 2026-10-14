@@ -1,13 +1,13 @@
-# Code Examples
+# 代码示例
 
 典型场景的 before/after，演示如何把职责混杂、超长、重复的代码按本标准归位——无论你是新建代码还是改老代码，目标形态都是一样的。示例刻意简化，重点看「职责去了哪个文件」，而不是业务细节。
 
 ## 示例 1：职责混杂的超长 service
 
-### Before — `order.service.ts`（300+ 行，混了 4 类职责）
+### Before — `order/service.ts`（300+ 行，混了 4 类职责）
 
 ```typescript
-// order.service.ts —— 混了 transport、业务规则、数据访问、视图格式化
+// order/service.ts —— 混了 transport、业务规则、数据访问、视图格式化
 @Injectable()
 export class OrderService {
   constructor(@InjectRepository(Order) private repo: Repository<Order>) {}
@@ -39,10 +39,10 @@ export class OrderService {
 }
 ```
 
-### After — 按职责拆成 4 个文件，每个 < 200 行
+### After — 按职责拆分，每个文件不超过 200 行
 
 ```typescript
-// order.controller.ts —— 只做入口、校验、响应封装
+// order/controller.ts —— 只做入口、校验、响应封装
 @Controller('orders')
 export class OrderController {
   constructor(private readonly orders: OrderService) {}
@@ -56,7 +56,7 @@ export class OrderController {
 ```
 
 ```typescript
-// order.service.ts —— 只做业务规则和编排
+// order/service.ts —— 只做业务规则和编排
 @Injectable()
 export class OrderService {
   constructor(private readonly orderRepo: OrderRepository) {}
@@ -72,7 +72,7 @@ export class OrderService {
 ```
 
 ```typescript
-// order.repository.ts —— 只做数据读写
+// order/repository.ts —— 只做数据读写
 @Injectable()
 export class OrderRepository {
   constructor(@InjectRepository(Order) private repo: Repository<Order>) {}
@@ -87,9 +87,10 @@ export class OrderRepository {
 ```
 
 ```typescript
-// order.vo.ts + order.utils.ts —— 输出结构与纯函数
+// order/vo.ts —— 输出结构
 export interface OrderVo { orderId: string; totalAmount: number; created: string }
 
+// order/to-vo.ts —— 输出格式转换（复合功能名保留连字符）
 export function toOrderVo(order: Order): OrderVo {
   return {
     orderId: order.id,
@@ -98,7 +99,7 @@ export function toOrderVo(order: Order): OrderVo {
   };
 }
 
-// order.rules.ts（或 order.service 内的私有函数）—— 业务规则
+// order/rules.ts（或 order.service 内的私有函数）—— 业务规则
 export function computeDiscount(user: User): number {
   if (user.isVip) return 0.8;
   if (user.points > 1000) return 0.9;
@@ -125,11 +126,11 @@ function calcAmount(user: User, qty: number, price: number) {
 ### After — 抽一次，禁止出现第二份
 
 ```typescript
-// order.rules.ts —— 业务规则只存一份
+// order/rules.ts —— 业务规则只存一份
 export function computeDiscount(user: User): number { /* ... */ }
 
 // 三处调用方统一引用
-import { computeDiscount } from './order.rules';
+import { computeDiscount } from './rules';
 const amount = qty * price * computeDiscount(user);
 ```
 
@@ -139,7 +140,7 @@ const amount = qty * price * computeDiscount(user);
 
 ### ❌ Wrong — 为了凑行数把强相关逻辑机械切开
 
-把一个 `OrderService.createOrder` 的「校验参数 → 查用户 → 算折扣 → 算金额 → 落库」这条强相关流程，人为切成 `createOrderStep1.ts` / `Step2.ts` / `Step3.ts`。这是禁止事项第 1 条——拆分必须沿职责边界，不能沿行数边界。
+把一个 `OrderService.createOrder` 的「校验参数 → 查用户 → 算折扣 → 算金额 → 落库」这条强相关流程，人为切成 `createOrderStep1.ts` / `Step2.ts` / `Step3.ts`。拆分必须沿职责边界，不能沿行数边界。
 
 ### ✅ Right — 按职责边界拆
 
@@ -152,7 +153,7 @@ const amount = qty * price * computeDiscount(user);
 ### Before — 组件直接 fetch + 降级
 
 ```tsx
-// ❌ order-detail.component.tsx 里
+// ❌ order/detail.component.tsx 里
 function OrderDetail({ orderId }) {
   const [order, setOrder] = useState(null);
   useEffect(() => {
@@ -168,7 +169,7 @@ function OrderDetail({ orderId }) {
 ### After — 数据和降级下沉到 hook
 
 ```typescript
-// order.hooks.ts —— 请求与降级在 hook
+// order/hooks.ts —— 请求与降级在 hook
 export function useOrder(orderId: string) {
   const { data } = useSWR(`/api/orders/${orderId}`, fetcher, {
     onErrorRetry: (_, __, ___, revalidate, { retryCount }) => {
@@ -181,7 +182,7 @@ export function useOrder(orderId: string) {
 ```
 
 ```tsx
-// order-detail.component.tsx —— 只做展示
+// order/detail.component.tsx —— 只做展示
 function OrderDetail({ orderId }) {
   const order = useOrder(orderId);  // 只拿结果
   return <div>{order?.amount}</div>;
@@ -189,3 +190,11 @@ function OrderDetail({ orderId }) {
 ```
 
 **要点：** 组件不直接 fetch、不持有降级编排；结构标准本身即可独立约束这类边界。
+
+## 示例 5：领域归组与保留例外
+
+内部 `client/agent-transport.ts` → `client/agent/transport.ts`；内部 `providers/tencent-lifecycle.ts` → `providers/tencent/lifecycle.ts`。移动前必须确认真实领域和调用方，并同步路径消费者。
+
+`client/agent/retry-policy.ts` 的 retry-policy 是完整功能名，保留连字符；`app/order-detail/page.tsx` 的 page.tsx 是框架入口，保留约定。已有 order 领域目录时，内部规则用 `order/rules.ts`，不重复 order 前缀；框架约定模块发现路径或有证据的外部稳定入口按例外保留。
+
+更多归组判据和迁移步骤见 [目录迁移](directory-migration.md)。
